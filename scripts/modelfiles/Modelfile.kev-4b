@@ -1,0 +1,18 @@
+# Modelfile for Kev-4B Decision Model
+# Base: Qwen3.5-4B-Base LoRA + pointer head (jaredpalmer/kev-4b)
+# Source: ggml-org/Kev-4B-GGUF (Q4_K_M ~2.83 GB, <= 5 GB RAM)
+FROM hf.co/ggml-org/Kev-4B-GGUF:Q4_K_M
+
+TEMPLATE """{{ if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}{{ if .Prompt }}<|im_start|>user
+{{ .Prompt }}<|im_end|>
+{{ end }}<|im_start|>assistant
+{{ .Response }}<|im_end|>
+"""
+
+PARAMETER temperature 0.0
+PARAMETER top_p 1.0
+PARAMETER num_ctx 8192
+PARAMETER stop "<|im_start|>"
+PARAMETER stop "<|im_end|>"

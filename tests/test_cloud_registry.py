@@ -168,21 +168,38 @@ def test_default_seed_yaml_imports_cleanly(temp_db: Path):
     assert seed_path.exists()
     counts = import_cloud_config(seed_path, temp_db)
     assert counts["providers"] >= 3
-    assert counts["models"] >= 7
+    assert counts["models"] == 12
     jev = get_cloud_model("or-jev-1.14", temp_db)
     assert jev is not None
     assert jev.remote_model_slug == "typesafe/jev-1.14"
+    assert jev.enabled is True
+    assert get_cloud_model("typesafe-jev-1.14", temp_db) is None
 
-    expected_new_models = {
-        "or-baseten-bison-1": "baseten/bison-1",
+    expected_enabled_models = {
+        "or-liquid-d1.3-ultra": "liquid/d1.3-ultra",
+        "or-antdigital-lingdt-fast-free": "antdigital/lingdt-decision-fast-1.0:free",
+        "or-openai-gpt-6-luna-decisions": "openai/gpt-6-luna-decisions",
+        "or-google-gemini-decision-1": "google/gemini-decision-1",
+        "or-microsoft-decision-1.1": "microsoft/microsoft-decision-1.1",
         "or-baseten-groundhog-1": "baseten/groundhog-1",
-        "or-cloudflare-clef": "cloudflare/clef",
         "or-cloudflare-clef-flash": "cloudflare/clef-flash",
     }
-    for model_id, expected_slug in expected_new_models.items():
+    for model_id, expected_slug in expected_enabled_models.items():
         model = get_cloud_model(model_id, temp_db)
         assert model is not None
         assert model.remote_model_slug == expected_slug
+        assert model.enabled is True
+
+    expected_disabled_models = {
+        "or-liquid-d1.2-ultra": "liquid/d1.2-ultra",
+        "or-baseten-bison-1": "baseten/bison-1",
+        "or-cloudflare-clef": "cloudflare/clef",
+    }
+    for model_id, expected_slug in expected_disabled_models.items():
+        model = get_cloud_model(model_id, temp_db)
+        assert model is not None
+        assert model.remote_model_slug == expected_slug
+        assert model.enabled is False
 
 
 def test_lowercase_id_normalization_prevents_duplicate_pks(temp_db: Path):

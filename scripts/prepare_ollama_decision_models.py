@@ -28,6 +28,18 @@ TARGET_DECISION_MODELS = [
         "pull_cmd": "ollama pull pplx-decider-flash",
     },
     {
+        "id": "pplx-decider-flash-v1.3",
+        "name": "Perplexity Decider Flash v1.3",
+        "description": "Distilled Qwen3.5-4B v1.3 calibrated probability model (Q4_K_M)",
+        "pull_cmd": "ollama create pplx-decider-flash-v1.3 -f scripts/modelfiles/Modelfile.pplx-decider-v1.3",
+    },
+    {
+        "id": "kev-4b",
+        "name": "Kev-4B",
+        "description": "Jared Palmer Kev-4B Qwen3.5-4B decision model (Q4_K_M)",
+        "pull_cmd": "ollama create kev-4b -f scripts/modelfiles/Modelfile.kev-4b",
+    },
+    {
         "id": "mica-v0.5",
         "name": "Mica v0.5-4B",
         "description": "Qwen3.5-4B TypeSafe SystemOne decision model",

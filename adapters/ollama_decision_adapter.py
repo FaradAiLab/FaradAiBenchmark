@@ -311,6 +311,21 @@ class OllamaPerplexityDeciderAdapter(OllamaDecisionAdapter):
         super().__init__(model_name="pplx-decider-flash", **kwargs)
 
 
+class OllamaPerplexityDeciderV13Adapter(OllamaDecisionAdapter):
+    """Perplexity Decider Flash v1.3 via local Ollama."""
+
+    def __init__(self, **kwargs):
+        super().__init__(model_name="pplx-decider-flash-v1.3", **kwargs)
+
+
+class OllamaKev4BAdapter(OllamaDecisionAdapter):
+    """Kev-4B Decision Model via local Ollama."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("num_ctx", 8192)
+        super().__init__(model_name="kev-4b", **kwargs)
+
+
 class OllamaMicaAdapter(OllamaDecisionAdapter):
     """Mica v0.5-4B Decision Model via local Ollama."""
 

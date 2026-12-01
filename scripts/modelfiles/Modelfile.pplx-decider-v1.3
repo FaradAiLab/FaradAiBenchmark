@@ -1,0 +1,18 @@
+# Modelfile for Perplexity Decider Flash v1.3 Decision Model
+# Base: Qwen3.5-4B Distilled (pplx-decider-flash-v1.3)
+# Source: perplexity-ai/pplx-decider-flash-v1.3 (Q4_K_M ~3.55 GB, <= 5 GB RAM)
+FROM hf.co/fxoz/pplx-decider-flash-v1.3-GGUF:Q4_K_M
+
+TEMPLATE """{{ if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}{{ if .Prompt }}<|im_start|>user
+{{ .Prompt }}<|im_end|>
+{{ end }}<|im_start|>assistant
+{{ .Response }}<|im_end|>
+"""
+
+PARAMETER temperature 0.0
+PARAMETER top_p 1.0
+PARAMETER num_ctx 16384
+PARAMETER stop "<|im_start|>"
+PARAMETER stop "<|im_end|>"

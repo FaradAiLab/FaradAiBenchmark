@@ -45,6 +45,8 @@ STATIC_LOCAL_ADAPTER_IDS = frozenset({
     "shield-gemma",
     "ollama-d1",
     "ollama-pplx-decider",
+    "ollama-pplx-decider-v1.3",
+    "ollama-kev-4b",
     "ollama-mica",
     "ollama-llama-guard3",
     "ollama-granite-guardian",

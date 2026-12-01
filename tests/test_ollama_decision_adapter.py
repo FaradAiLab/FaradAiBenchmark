@@ -197,7 +197,11 @@ def test_benchmark_runner_integration_with_mocked_ollama():
 
     assert "ollama-d1" in ADAPTER_REGISTRY
     assert "ollama-pplx-decider" in ADAPTER_REGISTRY
+    assert "ollama-pplx-decider-v1.3" in ADAPTER_REGISTRY
+    assert "ollama-kev-4b" in ADAPTER_REGISTRY
     assert "ollama-mica" in ADAPTER_REGISTRY
+    assert ADAPTER_REGISTRY["ollama-pplx-decider-v1.3"]().model_name == "pplx-decider-flash-v1.3"
+    assert ADAPTER_REGISTRY["ollama-kev-4b"]().model_name == "kev-4b"
 
     adapter_cls = ADAPTER_REGISTRY["ollama-d1"]
     adapter = adapter_cls()

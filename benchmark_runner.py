@@ -33,8 +33,10 @@ from adapters.kev_adapter import KevSecurityAdapter
 from adapters.llama_guard_adapter import LlamaGuardAdapter
 from adapters.ollama_decision_adapter import (
     OllamaD1Adapter,
+    OllamaKev4BAdapter,
     OllamaMicaAdapter,
     OllamaPerplexityDeciderAdapter,
+    OllamaPerplexityDeciderV13Adapter,
 )
 from adapters.ollama_guard_adapter import (
     OllamaGuardAdapter,
@@ -286,6 +288,10 @@ ADAPTER_REGISTRY: Dict[str, type] = {
     "d1": OllamaD1Adapter,
     "ollama-pplx-decider": OllamaPerplexityDeciderAdapter,
     "pplx-decider": OllamaPerplexityDeciderAdapter,
+    "ollama-pplx-decider-v1.3": OllamaPerplexityDeciderV13Adapter,
+    "pplx-decider-v1.3": OllamaPerplexityDeciderV13Adapter,
+    "ollama-kev-4b": OllamaKev4BAdapter,
+    "kev-4b": OllamaKev4BAdapter,
     "ollama-mica": OllamaMicaAdapter,
     "mica-v0.5": OllamaMicaAdapter,
     "mica": OllamaMicaAdapter,

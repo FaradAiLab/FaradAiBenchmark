@@ -59,12 +59,16 @@ DECISION_MODELS = [
     "kev-0.8b",
     "ollama-d1",
     "ollama-pplx-decider",
+    "ollama-pplx-decider-v1.3",
+    "ollama-kev-4b",
     "ollama-mica",
 ]
 
 OLLAMA_MODELS = [
     "ollama-d1",
     "ollama-pplx-decider",
+    "ollama-pplx-decider-v1.3",
+    "ollama-kev-4b",
     "ollama-mica",
 ]
 
@@ -181,7 +185,7 @@ def resolve_runtime_tier(
     if db_con is not None and is_cloud_model(model_key, db_con):
         return "CLOUD_DECISION_API"
     low = model_key.lower()
-    if low.startswith("ollama") or low in ["d1", "pplx-decider", "mica", "liquid-d1"]:
+    if low.startswith("ollama") or low in ["d1", "pplx-decider", "pplx-decider-v1.3", "kev-4b", "mica", "liquid-d1"]:
         return "OLLAMA_DAEMON_HTTP"
     if "prompt-guard" in low:
         return "PYTORCH_MPS"
