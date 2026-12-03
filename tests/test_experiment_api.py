@@ -156,26 +156,46 @@ def test_dashboard_renders_models_and_report_studio(client):
 
 
 def test_api_datasets_order_and_core_suites(client):
-    """Verify /api/datasets prioritizes Farad-Decision-Bench-v1.0 (default), Benchmark Train, and Master Benchmark."""
+    """Verify /api/datasets prioritizes v2 suites and excludes legacy v1 datasets by default."""
     response = client.get("/api/datasets")
     assert response.status_code == 200
     datasets = response.json()
     assert len(datasets) >= 3
 
-    # Farad-Decision-Bench-v1.0 must be first (index 0) so frontend defaults to it
-    assert datasets[0]["id"] in ("farad_decision_bench_v1", "smoke_test_2k")
+    # Farad-Decision-Bench-v2.0 must be first (index 0) so frontend defaults to it
+    assert datasets[0]["id"] == "farad_decision_bench_v2"
     assert datasets[0]["is_core"] is True
+    assert datasets[0]["disabled"] is False
+    assert datasets[0]["benchmark_version"] == "2.0.0"
     assert datasets[0]["rows"] == 2000
-    assert "Farad-Decision-Bench-v1.0" in datasets[0]["name"]
+    assert "Farad-Decision-Bench-v2.0" in datasets[0]["name"]
 
-    # Benchmark Train must be second (index 1)
-    assert datasets[1]["id"] == "benchmark_train"
+    # Benchmark Train v2 must be second (index 1)
+    assert datasets[1]["id"] == "benchmark_train_v2"
     assert datasets[1]["is_core"] is True
-    assert datasets[1]["rows"] > 7000
+    assert datasets[1]["disabled"] is False
+    assert datasets[1]["rows"] > 10000
 
-    # Master Benchmark must be third (index 2)
-    assert datasets[2]["id"] == "master_benchmark"
+    # Master Benchmark v2 must be third (index 2)
+    assert datasets[2]["id"] == "master_benchmark_v2"
     assert datasets[2]["is_core"] is True
-    assert datasets[2]["rows"] > 9000
+    assert datasets[2]["disabled"] is False
+    assert datasets[2]["rows"] > 12000
+
+    # Legacy v1 datasets must be omitted by default when v2 suites exist
+    active_ids = {d["id"] for d in datasets}
+    for legacy_id in ("farad_decision_bench_v1", "smoke_test_2k", "benchmark_train", "master_benchmark", "safetoolbench"):
+        assert legacy_id not in active_ids
+
+    # include_legacy=true returns archived v1 datasets marked disabled
+    legacy_resp = client.get("/api/datasets?include_legacy=true")
+    assert legacy_resp.status_code == 200
+    all_datasets = legacy_resp.json()
+    assert all_datasets[0]["id"] == "farad_decision_bench_v2"
+    assert all_datasets[0]["disabled"] is False
+    legacy_items = [d for d in all_datasets if d["disabled"]]
+    assert len(legacy_items) >= 3
+    assert all(d["category"] == "legacy" for d in legacy_items)
+    assert any(d["id"] == "farad_decision_bench_v1" for d in legacy_items)
 
 

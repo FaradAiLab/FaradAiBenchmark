@@ -1,48 +1,53 @@
-# Implementation Plan: Web Studio Redesign — Models Dashboard & Periodic AI-Ready Report Studio (Phase 9)
+# Implementation Plan: Bidirectional MCP Benchmark v2, Anti-Shortcut ETL & Direction-Aware Evaluation Contract (Phase 10)
 
-* **Feature:** Unified `Models` Tab (Local Read-Only + Cloud CRUD) & Read-Only Periodic `Report Studio` (Replacing `Matrix Studio` Web UI)
+* **Feature:** Bidirectional MCP Benchmark v2 (`tools/call`, `tools/result`, `tools/list`), Anti-Shortcut ETL & Direction-Aware Evaluation Pipeline
 * **Governing Specification:** [SPEC.md](../../SPEC.md)
-* **Related ADR:** [ADR 0012: Web Studio Redesign — Models CRUD Dashboard & Periodic AI-Ready Report Studio](../adr/0012-web-studio-models-crud-and-periodic-report-studio.md)
+* **Related ADR:** [ADR 0013: Bidirectional MCP Benchmark v2, Anti-Shortcut ETL & Direction-Aware Evaluation Contract](../adr/0013-bidirectional-mcp-benchmark-v2-and-anti-shortcut-pipeline.md)
 * **Canonical Plan:** [tasks/plan.md](../../tasks/plan.md)
-* **Status:** Implemented & Verified
+* **Canonical Checklist:** [tasks/todo.md](../../tasks/todo.md)
+* **Status:** Draft — Pending Human Review & Approval
 
 ---
 
 ## 1. Overview & Architecture
-Decomposes Phase 9 into **7 atomic vertical tasks** across 4 modules (`db-hardening-and-parity-schema`, `cloud-models-crud-api`, `report-studio-backend-and-bundle`, `web-studio-ui-redesign`) to deliver a DuckDB-backed Cloud Models CRUD dashboard and a read-only periodic `Report Studio` (`draft` → `published` sealed snapshots + metadata-only AI-Ready Markdown & JSON Bundle) while retiring `Matrix Studio` from the Web UI and keeping `benchmark_matrix.py` CLI intact.
+Decomposes Phase 10 into **10 atomic vertical tasks** (each ≤ 5 files) across 4 modules (`bidirectional-adapter-and-l1`, `opensource-dataset-acquisition`, `anti-shortcut-v2-etl`, `v2-quality-gate-and-verification`) to deliver direction-aware evaluation across `tools/call`, `tools/result`, and `tools/list`, close all adapter/dataset shortcuts, build an immutable-v1-preserving `master_benchmark_v2.parquet` and 2×2×3 stratified `farad_decision_bench_v2` (2,000 cases), and enforce an automated Anti-Shortcut Quality Gate (`≤ 65.0%` `tool_name`-only and `context`-only baselines).
 
 ---
 
 ## 2. Dependency Graph & Implementation Order
 
 ```text
-[Task 1: Cloud Registry Hardening & run_history Parity Columns]
-        │
-        ▼
-[Task 2: web/app.py load_dotenv, DB_WRITE_LOCK & Paginated /api/runs]
-        │
-        ▼
-[🛑 Checkpoint 1: Core DB & History Parity Verified]
-        │
-        ├──────────────────────────────────────┐
-        ▼                                      ▼
-[Task 3: FastAPI Cloud Providers       [Task 4: adapters/report_registry.py
- & Cloud Models CRUD API + Tests]       Lifecycle, Parity Guard & Bundle]
-        │                                      │
-        ▼                                      ▼
-[🛑 Checkpoint 2: Cloud CRUD API]      [Task 5: FastAPI /api/reports*
-        │                               Endpoints & Export Tests]
-        │                                      │
-        │                                      ▼
-        │                              [🛑 Checkpoint 3: Report API]
-        │                                      │
-        ▼                                      ▼
-[Task 6: Models Tab UI (Local          [Task 7: Retire Matrix Studio UI ->
- Read-Only + Cloud CRUD Modals)]        Report Studio + Paginated History]
-        │                                      │
-        └──────────────────┬───────────────────┘
-                           ▼
-        [🛑 Checkpoint 4: Full make test-unit & ruff check]
+Track A (Phase 10A)                              Track B (Phase 10B)
+─────────────────────────────────────────        ─────────────────────────────────
+[Task 1: BaseModelAdapter & Decision             [Task 5: download_raw.py Pinned
+ Adapters Bidirectional Contract]                 Open-Source Sources]
+        │                                                 │
+        ├──────────────────┐                              ▼
+        ▼                  ▼                     [🛑 Checkpoint 2: Raw Sources]
+[Task 2: Guard      [Task 3: Direction-Aware              │
+ Adapters Forward]   L1 Engine & YAML Rules]              ▼
+        │                  │                     [Task 6: Legacy Parser Fixes &
+        └────────┬─────────┘                      Non-MCP Exclusion (--version v2)]
+                 ▼                                        │
+[Task 4: runner, ollama_guard & Report                    ▼
+ Studio traffic_direction Slicing]               [Task 7: New v2 Parsers & Build
+                 │                                master_benchmark_v2.parquet]
+                 ▼                                        │
+[🛑 Checkpoint 1: Bidirectional Pipeline]                 ▼
+                 │                               [Task 8: 2x2x3 Splitter & JSONL]
+                 │                                        │
+                 │                                        ▼
+                 │                               [🛑 Checkpoint 3: v2 Built]
+                 │                                        │
+                 └───────────────────┬────────────────────┘
+                                     ▼
+                 [Task 9: Automated Anti-Shortcut Quality Gate]
+                                     │
+                                     ▼
+                 [Task 10: E2E v2 Baseline Run & Regression Gate]
+                                     │
+                                     ▼
+                 [🛑 Checkpoint 4: Final Phase 10 Sign-Off]
 ```
 
-See [tasks/plan.md](../../tasks/plan.md) and [tasks/todo.md](../../tasks/todo.md) for full risk table, acceptance criteria, and verification commands.
+*(Track A [Tasks 1–4] and Track B [Task 5] run in parallel; inside Track A, Tasks 2 and 3 parallelize after Task 1.)*

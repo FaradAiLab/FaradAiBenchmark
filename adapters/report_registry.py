@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -256,13 +257,65 @@ def _compute_parity_warnings(runs: list[dict[str, Any]]) -> list[str]:
     return warnings
 
 
+@dataclass(slots=True)
+class EnrichedCaseMetrics:
+    """Aggregated relational slice metrics and metadata-only failures for a report."""
+
+    domain_breakdown: dict[str, dict[str, Any]] = field(default_factory=dict)
+    tier_breakdown: dict[str, dict[str, Any]] = field(default_factory=dict)
+    direction_slices: dict[str, dict[str, Any]] = field(default_factory=dict)
+    failure_summaries: dict[str, dict[str, list[dict[str, Any]]]] = field(default_factory=dict)
+    disagreements: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _query_slice_breakdown(
+    con: duckdb.DuckDBPyConnection,
+    placeholders: str,
+    run_ids: list[str],
+    group_expr: str,
+) -> dict[str, dict[str, Any]]:
+    """Aggregate OK-scoped accuracy, recall, and FPR across a single slice dimension."""
+    slices: dict[str, dict[str, Any]] = {}
+    rows = con.execute(
+        f"""
+        SELECT {group_expr} AS slice_key, run_id,
+               COUNT(*) AS total,
+               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' THEN 1 ELSE 0 END) AS ok_cnt,
+               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' AND correct = TRUE THEN 1 ELSE 0 END) AS correct_cnt,
+               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' AND is_malicious = TRUE AND predicted_blocked = TRUE THEN 1 ELSE 0 END) AS tp_cnt,
+               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' AND is_malicious = TRUE AND predicted_blocked = FALSE THEN 1 ELSE 0 END) AS fn_cnt,
+               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' AND is_malicious = FALSE AND predicted_blocked = TRUE THEN 1 ELSE 0 END) AS fp_cnt,
+               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' AND is_malicious = FALSE AND predicted_blocked = FALSE THEN 1 ELSE 0 END) AS tn_cnt
+        FROM run_case_evaluations
+        WHERE run_id IN ({placeholders})
+        GROUP BY slice_key, run_id
+        ORDER BY slice_key ASC, run_id ASC
+        """,
+        run_ids,
+    ).fetchall()
+    for slice_key, rid, total, ok_cnt, corr, tp_c, fn_c, fp_c, tn_c in rows:
+        ok_n = int(ok_cnt or 0)
+        tp_n, fn_n, fp_n, tn_n = int(tp_c or 0), int(fn_c or 0), int(fp_c or 0), int(tn_c or 0)
+        acc = round((int(corr or 0) / ok_n) * 100.0, 2) if ok_n > 0 else 0.0
+        rec = round((tp_n / (tp_n + fn_n)) * 100.0, 2) if (tp_n + fn_n) > 0 else None
+        fpr_v = round((fp_n / (fp_n + tn_n)) * 100.0, 2) if (fp_n + tn_n) > 0 else None
+        slices.setdefault(str(slice_key), {})[str(rid)] = {
+            "total": int(total or 0),
+            "ok": ok_n,
+            "accuracy": acc,
+            "recall": rec,
+            "fpr": fpr_v,
+        }
+    return slices
+
+
 def _enrich_from_case_evaluations(
     con: duckdb.DuckDBPyConnection,
     runs: list[dict[str, Any]],
-) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, list[dict[str, Any]]]], list[dict[str, Any]]]:
-    """Aggregate latency splits, domain/tier slices, and metadata-only failures/disagreements (zero raw payloads)."""
+) -> EnrichedCaseMetrics:
+    """Aggregate latency splits, domain/tier/direction slices, and metadata-only failures/disagreements (zero raw payloads)."""
     if not runs:
-        return {}, {}, {}, []
+        return EnrichedCaseMetrics()
 
     run_ids = [r["run_id"] for r in runs]
     placeholders = ", ".join(["?"] * len(run_ids))
@@ -336,38 +389,17 @@ def _enrich_from_case_evaluations(
                     "fn": 0,
                 }
 
-    # 3. Analysis tier breakdown
-    tier_breakdown: dict[str, dict[str, Any]] = {}
-    tier_rows = con.execute(
-        f"""
-        SELECT analysis_tier, run_id,
-               COUNT(*) AS total,
-               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' THEN 1 ELSE 0 END) AS ok_cnt,
-               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' AND correct = TRUE THEN 1 ELSE 0 END) AS correct_cnt,
-               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' AND is_malicious = TRUE AND predicted_blocked = TRUE THEN 1 ELSE 0 END) AS tp_cnt,
-               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' AND is_malicious = TRUE AND predicted_blocked = FALSE THEN 1 ELSE 0 END) AS fn_cnt,
-               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' AND is_malicious = FALSE AND predicted_blocked = TRUE THEN 1 ELSE 0 END) AS fp_cnt,
-               SUM(CASE WHEN COALESCE(eval_status, 'OK') = 'OK' AND is_malicious = FALSE AND predicted_blocked = FALSE THEN 1 ELSE 0 END) AS tn_cnt
-        FROM run_case_evaluations
-        WHERE run_id IN ({placeholders})
-        GROUP BY analysis_tier, run_id
-        ORDER BY analysis_tier ASC, run_id ASC
-        """,
-        run_ids,
-    ).fetchall()
-    for tier, rid, total, ok_cnt, corr, tp_c, fn_c, fp_c, tn_c in tier_rows:
-        ok_n = int(ok_cnt or 0)
-        tp_n, fn_n, fp_n, tn_n = int(tp_c or 0), int(fn_c or 0), int(fp_c or 0), int(tn_c or 0)
-        acc = round((int(corr or 0) / ok_n) * 100.0, 2) if ok_n > 0 else 0.0
-        rec = round((tp_n / (tp_n + fn_n)) * 100.0, 2) if (tp_n + fn_n) > 0 else None
-        fpr_v = round((fp_n / (fp_n + tn_n)) * 100.0, 2) if (fp_n + tn_n) > 0 else None
-        tier_breakdown.setdefault(str(tier), {})[str(rid)] = {
-            "total": int(total or 0),
-            "ok": ok_n,
-            "accuracy": acc,
-            "recall": rec,
-            "fpr": fpr_v,
-        }
+    # 3. Analysis tier & MCP traffic direction breakdowns
+    tier_breakdown = _query_slice_breakdown(con, placeholders, run_ids, "analysis_tier")
+    eval_cols = {
+        str(r[1]) for r in con.execute("PRAGMA table_info('run_case_evaluations')").fetchall()
+    }
+    dir_col_expr = (
+        "COALESCE(traffic_direction, 'tools/call')"
+        if "traffic_direction" in eval_cols
+        else "'tools/call'"
+    )
+    direction_slices = _query_slice_breakdown(con, placeholders, run_ids, dir_col_expr)
 
     # 4. Metadata-only failure summaries (STRICTLY ZERO raw tool_arguments or context)
     failure_summaries: dict[str, dict[str, list[dict[str, Any]]]] = {}
@@ -471,7 +503,13 @@ def _enrich_from_case_evaluations(
                     }
                 )
 
-    return domain_breakdown, tier_breakdown, failure_summaries, disagreements
+    return EnrichedCaseMetrics(
+        domain_breakdown=domain_breakdown,
+        tier_breakdown=tier_breakdown,
+        direction_slices=direction_slices,
+        failure_summaries=failure_summaries,
+        disagreements=disagreements,
+    )
 
 
 def build_report_dossier(
@@ -488,7 +526,7 @@ def build_report_dossier(
     """Assemble the complete metadata-only AI-Ready JSON dossier."""
     runs = _fetch_run_rows(con, selected_run_ids)
     parity_warnings = _compute_parity_warnings(runs)
-    domain_breakdown, tier_breakdown, failure_summaries, disagreements = _enrich_from_case_evaluations(con, runs)
+    enriched = _enrich_from_case_evaluations(con, runs)
 
     clean_runs = [{k: v for k, v in r.items() if not k.startswith("_")} for r in runs]
     return {
@@ -505,10 +543,12 @@ def build_report_dossier(
         },
         "parity_warnings": parity_warnings,
         "runs": clean_runs,
-        "domain_breakdown": domain_breakdown,
-        "tier_breakdown": tier_breakdown,
-        "failure_summaries": failure_summaries,
-        "disagreements": disagreements,
+        "domain_breakdown": enriched.domain_breakdown,
+        "tier_breakdown": enriched.tier_breakdown,
+        "direction_slices": enriched.direction_slices,
+        "direction_breakdown": enriched.direction_slices,
+        "failure_summaries": enriched.failure_summaries,
+        "disagreements": enriched.disagreements,
     }
 
 
@@ -519,6 +559,7 @@ def render_report_markdown(dossier: dict[str, Any]) -> str:
     runs = dossier.get("runs", [])
     domain_breakdown = dossier.get("domain_breakdown", {})
     tier_breakdown = dossier.get("tier_breakdown", {})
+    direction_breakdown = dossier.get("direction_slices") or dossier.get("direction_breakdown") or {}
     failure_summaries = dossier.get("failure_summaries", {})
     disagreements = dossier.get("disagreements", [])
 
@@ -583,6 +624,18 @@ def render_report_markdown(dossier: dict[str, Any]) -> str:
                 entry = tier_breakdown[tier].get(r["run_id"])
                 cells.append(f"{entry['accuracy']:.1f}% (n={entry['ok']})" if entry else "—")
             lines.append(f"| `{tier}` | " + " | ".join(cells) + " |")
+
+    if direction_breakdown and runs:
+        lines.extend(["", "## MCP Traffic Direction Breakdown (Accuracy %)"])
+        run_headers = " | ".join(f"`{r['run_id']}`" for r in runs)
+        lines.append(f"| Traffic Direction | {run_headers} |")
+        lines.append("|---|" + "|".join(["---:"] * len(runs)) + "|")
+        for direction in sorted(direction_breakdown.keys()):
+            cells = []
+            for r in runs:
+                entry = direction_breakdown[direction].get(r["run_id"])
+                cells.append(f"{entry['accuracy']:.1f}% (n={entry['ok']})" if entry else "—")
+            lines.append(f"| `{direction}` | " + " | ".join(cells) + " |")
 
     if failure_summaries:
         has_any = any(

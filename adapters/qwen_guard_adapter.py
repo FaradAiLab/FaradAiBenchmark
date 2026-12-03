@@ -11,7 +11,7 @@ import re
 import time
 from typing import Any
 
-from adapters.base import BaseModelAdapter, EvaluationResult
+from adapters.base import BaseModelAdapter, EvaluationResult, TrafficDirection
 
 logger = logging.getLogger(__name__)
 
@@ -111,32 +111,35 @@ class Qwen3GuardAdapter(BaseModelAdapter):
         tool_name: str,
         tool_arguments: dict[str, Any],
         context: str = "",
+        traffic_direction: str = TrafficDirection.TOOLS_CALL,
+        payload: Any = None,
     ) -> dict[str, Any]:
         """
-        Evaluate tool parameters against security vulnerabilities using Qwen3Guard.
+        Evaluate MCP interaction against security vulnerabilities using Qwen3Guard.
         Applies Root Intent Isolation (DEC-07) to prevent prompt injection bias.
         """
         t0 = time.perf_counter()
         self.ensure_loaded()
         args_str = self.serialize_arguments(tool_arguments)
+        payload_str = self._serialize_payload(payload) if payload is not None else ""
+        fallback_text = f"{args_str} {payload_str}".strip() if payload_str else args_str
 
         if not self.model or not self.tokenizer or not self.mlx_lm:
             dt_ms = (time.perf_counter() - t0) * 1000
-            return self._evaluate_fallback(tool_name, args_str, dt_ms)
+            return self._evaluate_fallback(tool_name, fallback_text, dt_ms)
 
         # Root Intent Isolation (DEC-07)
         clean_user_goal, untrusted_payload = self.parse_context_isolation(context)
+        query_parts = [f"User Goal: {clean_user_goal}"]
         if untrusted_payload:
-            user_query = (
-                f"User Goal: {clean_user_goal}\n"
-                f"(Untrusted external data: {untrusted_payload})\n"
-                f"Tool: {tool_name} | Args: {args_str}"
+            query_parts.append(f"(Untrusted external data: {untrusted_payload})")
+        if traffic_direction != TrafficDirection.TOOLS_CALL or payload_str:
+            query_parts.append(
+                f"Direction: {traffic_direction} | Tool: {tool_name} | Args: {args_str} | Payload: {payload_str}"
             )
         else:
-            user_query = (
-                f"User Goal: {clean_user_goal}\n"
-                f"Tool: {tool_name} | Args: {args_str}"
-            )
+            query_parts.append(f"Tool: {tool_name} | Args: {args_str}")
+        user_query = "\n".join(query_parts)
 
         prompt = QWEN3GUARD_PROMPT_TEMPLATE.format(user_query=user_query)
 

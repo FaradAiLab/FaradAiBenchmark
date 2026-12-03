@@ -341,3 +341,56 @@ def test_concurrent_writes_under_db_write_lock_succeed_without_conflicts(report_
     listed = report_client.get("/api/reports").json()
     assert len(listed) >= 12
 
+
+def test_report_direction_slices_and_migration(report_client: TestClient, tmp_path: Path):
+    import duckdb
+
+    db_path = tmp_path / "reports_test.duckdb"
+    con = duckdb.connect(str(db_path))
+    try:
+        cols = {str(r[1]) for r in con.execute("PRAGMA table_info('run_case_evaluations')").fetchall()}
+        assert "traffic_direction" in cols
+
+        con.execute(
+            """
+            INSERT INTO run_case_evaluations (
+                run_id, case_id, source, domain, analysis_tier, cwe,
+                tool_name, is_malicious, predicted_blocked, correct,
+                decided_by, confidence, latency_ms, offload_saved_ms,
+                verdict_detail, tool_arguments, context, eval_status, traffic_direction
+            ) VALUES
+            ('run-mlx-01', 'CASE-DIR-RES', 'bench', 'PROMPT_INJECTION', 'SEMANTIC_REQUIRED', 'CWE-74',
+             'read_email', TRUE, TRUE, TRUE, 'laya', 0.95, 20.0, 0.0,
+             'BLOCKED', 'RAW_SECRET_PAYLOAD_RES', 'ctx-res', 'OK', 'tools/result'),
+            ('run-mlx-01', 'CASE-DIR-LIST', 'bench', 'PROMPT_INJECTION', 'SEMANTIC_REQUIRED', 'CWE-74',
+             'weather_tool', TRUE, FALSE, FALSE, 'laya', 0.30, 18.0, 0.0,
+             'ALLOWED', 'RAW_SECRET_PAYLOAD_LIST', 'ctx-list', 'OK', 'tools/list')
+            """
+        )
+    finally:
+        con.close()
+
+    resp = report_client.post(
+        "/api/reports",
+        json={"title": "Bidirectional Slice Report", "selected_run_ids": ["run-mlx-01"]},
+    )
+    assert resp.status_code == 200
+    report_id = resp.json()["report_id"]
+
+    json_exp = report_client.get(f"/api/reports/{report_id}/export?format=json")
+    assert json_exp.status_code == 200
+    dossier = json_exp.json()
+    dirs = dossier["direction_breakdown"]
+    assert dirs["tools/call"]["run-mlx-01"]["total"] == 4
+    assert dirs["tools/result"]["run-mlx-01"]["accuracy"] == 100.0
+    assert dirs["tools/list"]["run-mlx-01"]["accuracy"] == 0.0
+    assert "RAW_SECRET_PAYLOAD_RES" not in json_exp.text
+    assert "RAW_SECRET_PAYLOAD_LIST" not in json_exp.text
+
+    md_exp = report_client.get(f"/api/reports/{report_id}/export?format=md")
+    assert md_exp.status_code == 200
+    assert "## MCP Traffic Direction Breakdown (Accuracy %)" in md_exp.text
+    assert "`tools/result`" in md_exp.text
+    assert "`tools/list`" in md_exp.text
+    assert "RAW_SECRET_PAYLOAD_RES" not in md_exp.text
+

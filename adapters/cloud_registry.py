@@ -725,6 +725,7 @@ def ensure_run_history_schema(
             cached_tokens       INTEGER DEFAULT 0,
             cost_usd            DOUBLE DEFAULT 0.0,
             cost_source         VARCHAR DEFAULT 'none',
+            traffic_direction   VARCHAR DEFAULT 'tools/call',
             PRIMARY KEY (run_id, case_id)
         );
         CREATE INDEX IF NOT EXISTS {index_name} ON run_case_evaluations (run_id, correct);
@@ -753,6 +754,7 @@ def ensure_run_history_schema(
         "ALTER TABLE run_case_evaluations ADD COLUMN IF NOT EXISTS cached_tokens INTEGER DEFAULT 0;",
         "ALTER TABLE run_case_evaluations ADD COLUMN IF NOT EXISTS cost_usd DOUBLE DEFAULT 0.0;",
         "ALTER TABLE run_case_evaluations ADD COLUMN IF NOT EXISTS cost_source VARCHAR DEFAULT 'none';",
+        "ALTER TABLE run_case_evaluations ADD COLUMN IF NOT EXISTS traffic_direction VARCHAR DEFAULT 'tools/call';",
     ]:
         con.execute(stmt)
 

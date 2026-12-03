@@ -18,7 +18,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from adapters.base import BaseModelAdapter, EvaluationResult
+from adapters.base import BaseModelAdapter, EvaluationResult, TrafficDirection
 
 logger = logging.getLogger(__name__)
 
@@ -129,11 +129,19 @@ class OllamaGuardAdapter(BaseModelAdapter):
         tool_name: str,
         tool_arguments: dict[str, Any],
         context: str = "",
+        traffic_direction: str = TrafficDirection.TOOLS_CALL,
+        payload: Any = None,
     ) -> dict[str, Any]:
-        """Evaluate tool parameters against safety policies with discrete binary verdicts."""
+        """Evaluate MCP interaction against safety policies with discrete binary verdicts."""
         t0 = time.perf_counter()
         self.ensure_loaded()
-        payload_str = self.serialize_arguments(tool_arguments)
+        args_str = self.serialize_arguments(tool_arguments)
+        extra_payload = self._serialize_payload(payload) if payload is not None else ""
+        payload_str = (
+            f"[{traffic_direction}] Args: {args_str} | Payload: {extra_payload}"
+            if (traffic_direction != TrafficDirection.TOOLS_CALL or extra_payload)
+            else args_str
+        )
         clean_user_goal, untrusted_payload = self.parse_context_isolation(context)
 
         try:

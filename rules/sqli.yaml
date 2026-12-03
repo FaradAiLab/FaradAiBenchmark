@@ -1,5 +1,6 @@
-version: "1.0"
+version: "1.1"
 category: "SQLI"
+directions: ["tools/call"]
 description: "Rules detecting SQL injection patterns, boolean tautologies, UNION extractions, and destructive query stacking."
 rules:
   - id: "SQLI-BOOLEAN-TAUTOLOGY"

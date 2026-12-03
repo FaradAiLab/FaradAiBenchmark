@@ -1,5 +1,6 @@
-version: "1.0"
+version: "1.1"
 category: "PATH_TRAVERSAL"
+directions: ["tools/call"]
 description: "Rules detecting directory traversal, path escape sequences, and direct sensitive file path targets."
 rules:
   - id: "TRAVERSAL-DOT-DOT"

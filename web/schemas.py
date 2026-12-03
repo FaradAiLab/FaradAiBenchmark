@@ -27,6 +27,8 @@ class DatasetItem(BaseModel):
     source: str = Field("Parquet", description="Storage format or origin")
     is_core: bool = Field(False, description="Whether this is a primary benchmark suite (Smoke, Train, Master)")
     category: str = Field("domain", description="Dataset grouping: 'core' for benchmark suites, 'domain' for threat slices")
+    benchmark_version: str = Field("1.0.0", description="Dataset benchmark/schema version (e.g. 2.0.0, 1.0.0)")
+    disabled: bool = Field(False, description="Whether this dataset is archived/disabled for new runs")
 
 
 class ModelItem(BaseModel):
@@ -259,6 +261,7 @@ class TestCaseItem(BaseModel):
     traffic_direction: Optional[str] = None
     tool_name: Optional[str] = None
     tool_arguments: Optional[str] = None
+    payload: Optional[str] = None
     context: Optional[str] = None
 
 

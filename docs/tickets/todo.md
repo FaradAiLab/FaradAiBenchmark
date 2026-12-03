@@ -1,31 +1,34 @@
-# Task Checklist: Web Studio Redesign — Models Dashboard & Periodic AI-Ready Report Studio (Phase 9)
+# Task Checklist: Bidirectional MCP Benchmark v2, Anti-Shortcut ETL & Direction-Aware Evaluation Contract (Phase 10)
 
 * **Governing Specification:** [SPEC.md](../../SPEC.md)
 * **Canonical Checklist:** [tasks/todo.md](../../tasks/todo.md)
 * **Implementation Plan:** [plan.md](plan.md)
-* **Status:** Implemented & Verified
+* **Status:** Completed (Phase 10 Build Verified)
 
 ---
 
-## Phase 1: DB Hardening, Parity Schema & Write Serialization (`db-hardening-and-parity-schema`)
+## Phase 10A: Bidirectional Adapter Contract, L1 & DuckDB Slicing (`bidirectional-adapter-and-l1`)
 
-- [x] **Task 1: Cloud Registry Hardening & `run_history` Parity Columns** (`adapters/cloud_registry.py`, `benchmark_matrix.py`, `tests/test_cloud_registry.py`)
-- [x] **Task 2: `web/app.py` Boot Hygiene (`load_dotenv`), `DB_WRITE_LOCK` & Paginated `/api/runs`** (`web/app.py`, `web/schemas.py`)
-- [x] **🛑 Checkpoint 1: Core DB & History Parity Verified**
+- [x] **Task 1: `BaseModelAdapter` Bidirectional Contract, Decision Adapters & Shortcut-Free State Formatting** (`adapters/base.py`, `adapters/kev_adapter.py`, `adapters/ollama_decision_adapter.py`, `adapters/systemone_cloud_adapter.py`, `tests/test_bidirectional_adapters.py`)
+- [x] **Task 2: Generative & Classifier Guard Adapters Bidirectional Forwarding** (`adapters/granite_guardian_adapter.py`, `adapters/llama_guard_adapter.py`, `adapters/qwen_guard_adapter.py`, `adapters/shield_gemma_adapter.py`, `adapters/prompt_guard_adapter.py`)
+- [x] **Task 3: Direction-Aware L1 Rule Engine & YAML Rules (`tools/result` Inbound DLP + `tools/list` Static Poisoning)** (`l1_engine.py`, `rules/dlp_secrets.yaml`, `rules/tool_poisoning.yaml`, `tests/test_l1_direction_rules.py`)
+- [x] **Task 4: `benchmark_runner.py`, `ollama_guard_adapter.py` & Report Studio `traffic_direction` Slicing** (`adapters/ollama_guard_adapter.py`, `adapters/cloud_registry.py`, `benchmark_runner.py`, `adapters/report_registry.py`, `tests/test_reports_api.py`)
+- [x] **🛑 Checkpoint 1: Bidirectional Adapter, L1 & Report Studio Verification**
 
-## Phase 2: Cloud Models CRUD API (`cloud-models-crud-api`)
+## Phase 10B: Open-Source Dataset Acquisition (`opensource-dataset-acquisition`)
 
-- [x] **Task 3: FastAPI Cloud Providers & Cloud Models CRUD Endpoints + Tests** (`web/schemas.py`, `web/app.py`, `tests/test_cloud_models_api.py`)
-- [x] **🛑 Checkpoint 2: Cloud CRUD API Verified**
+- [x] **Task 5: Extend `scripts/download_raw.py` with Pinned Bidirectional Open-Source Sources** (`scripts/download_raw.py`, `tests/test_download_raw_v2.py`)
+- [x] **🛑 Checkpoint 2: Raw Open-Source Acquisition Verification**
 
-## Phase 3: Report Studio Backend & AI-Ready Bundle (`report-studio-backend-and-bundle`)
+## Phase 10C: Anti-Shortcut Master v2 ETL (`anti-shortcut-v2-etl`)
 
-- [x] **Task 4: `adapters/report_registry.py` — `benchmark_reports` Schema, Lifecycle (`draft` → `published`), Parity Guard & Metadata-Only AI-Ready Bundle** (`adapters/report_registry.py`, `tests/test_reports_api.py`)
-- [x] **Task 5: FastAPI `/api/reports*` Endpoints & Export Integration Tests** (`web/schemas.py`, `web/app.py`, `tests/test_reports_api.py`)
-- [x] **🛑 Checkpoint 3: Report Studio API & Export Verified**
+- [x] **Task 6: Root-Cause Legacy Parser Fixes & Non-MCP Subset Exclusion (`--version v2`)** (`scripts/transform_to_parquet.py`, `scripts/transform_v2_builders.py`, `tests/test_transform_v2.py`)
+- [x] **Task 7: New v2 Parsers (`tools/list`, Inbound DLP, SSRF `≥ 80`, Hard Negatives) & Build `master_benchmark_v2.parquet`** (`scripts/transform_to_parquet.py`, `scripts/transform_v2_builders.py`, `tests/test_transform_v2.py`)
+- [x] **Task 8: 2×2×3 Stratified v2 Splitter & JSONL Exporter (`farad_decision_bench_v2` + `benchmark_train_v2`)** (`scripts/split_datasets.py`, `scripts/sample_dataset.py`, `tests/test_transform_v2.py`)
+- [x] **🛑 Checkpoint 3: Master v2 & Stratified Split Verification**
 
-## Phase 4: Web Studio UI Redesign & `Matrix Studio` Retirement (`web-studio-ui-redesign`)
+## Phase 10D: Quality Gate & Baseline Verification (`v2-quality-gate-and-verification`)
 
-- [x] **Task 6: `Models` Tab UI (Local Read-Only + Cloud Provider/Model CRUD Modals)** (`web/templates/index.html`, `web/static/app.js`, `web/static/index.css`)
-- [x] **Task 7: Retire `Matrix Studio` UI → Build `Report Studio` & Paginated Multi-Select `History` + Update Tests** (`web/templates/index.html`, `web/static/app.js`, `web/static/index.css`, `tests/test_experiment_api.py`)
-- [x] **🛑 Checkpoint 4: Full `make test-unit` Regression & `ruff check` Verification**
+- [x] **Task 9: Automated Anti-Shortcut Quality Gate (`scripts/validate_v2_dataset.py` & `tests/test_dataset_quality_v2.py`)** (`scripts/validate_v2_dataset.py`, `scripts/split_datasets.py`, `tests/test_dataset_quality_v2.py`)
+- [x] **Task 10: End-to-End v2 Baseline Verification Run & Final Regression Gate** (`tasks/todo.md`, `docs/tickets/todo.md`)
+- [x] **🛑 Checkpoint 4: Final Phase 10 Sign-Off (`tests/test_dataset_quality_v2.py`, Phase 10 regression suite, `ruff check`)**

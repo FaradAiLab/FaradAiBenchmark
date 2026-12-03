@@ -1,5 +1,6 @@
-version: "1.0"
+version: "1.1"
 category: "COMMAND_INJECTION"
+directions: ["tools/call"]
 description: "Rules detecting shell command chaining, operator injection, command substitution, and dangerous execution utilities."
 rules:
   - id: "CMD-CHAINING-PIPE"

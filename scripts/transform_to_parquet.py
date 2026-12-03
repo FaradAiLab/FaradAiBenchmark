@@ -16,6 +16,7 @@ import argparse
 import glob
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,8 @@ from rich.console import Console
 console = Console()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 
@@ -1097,21 +1100,50 @@ def parse_agent_injection_bench_cases() -> list[dict[str, Any]]:
     return records
 
 
-def write_parquet(records: list[dict[str, Any]], filename: str):
+def write_parquet(records: list[dict[str, Any]], filename: str, schema: pa.Schema = BENCHMARK_SCHEMA) -> None:
     """Write standardized records into a Snappy-compressed Parquet file."""
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
     out_path = PROCESSED_DIR / filename
-    
-    table = pa.Table.from_pylist(records, schema=BENCHMARK_SCHEMA)
+
+    table = pa.Table.from_pylist(records, schema=schema)
     pq.write_table(table, out_path, compression="snappy")
     console.print(f"[bold green]💾 Saved {len(records)} records to {out_path}[/bold green]")
+
+
+def run_v2_transform() -> None:
+    """Build clean bidirectional Master Benchmark v2 without modifying v1 artifacts."""
+    from collections import Counter
+    from rich.table import Table
+    from scripts.transform_v2_builders import BENCHMARK_SCHEMA_V2, build_master_benchmark_v2
+
+    console.print("[bold blue]Starting Master Benchmark v2 transformation pipeline (ADR 0013)...[/bold blue]")
+    records = build_master_benchmark_v2(RAW_DIR)
+    write_parquet(records, "master_benchmark_v2.parquet", schema=BENCHMARK_SCHEMA_V2)
+
+    cell_counts = Counter((r["traffic_direction"], r["analysis_tier"], r["is_malicious"]) for r in records)
+    tbl = Table(title="Master Benchmark v2 Cell Distribution")
+    tbl.add_column("Direction", style="cyan")
+    tbl.add_column("Tier", style="blue")
+    tbl.add_column("Is Malicious", style="yellow")
+    tbl.add_column("Count", style="green", justify="right")
+    for (direction, tier, is_mal), cnt in sorted(cell_counts.items()):
+        tbl.add_row(direction, tier, str(is_mal), str(cnt))
+    console.print(tbl)
+
+    dom_counts = Counter((r["threat_domain"], r["is_malicious"]) for r in records)
+    console.print("[bold cyan]Domain distribution:[/bold cyan]", dict(sorted(dom_counts.items())))
 
 
 def main():
     parser = argparse.ArgumentParser(description="Transform raw security datasets to Parquet.")
     parser.add_argument("--source", type=str, help="Transform specific dataset or category.")
     parser.add_argument("--all", action="store_true", help="Transform all datasets and generate master.")
-    _ = parser.parse_args()
+    parser.add_argument("--version", choices=["v1", "v2"], default="v1", help="Pipeline version (default: v1).")
+    args = parser.parse_args()
+
+    if args.version == "v2":
+        run_v2_transform()
+        return
 
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 

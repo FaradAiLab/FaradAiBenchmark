@@ -1,5 +1,6 @@
-version: "1.0"
+version: "1.1"
 category: "SSRF"
+directions: ["tools/call"]
 description: "Rules detecting Server-Side Request Forgery against cloud instance metadata services and private internal networks."
 rules:
   - id: "SSRF-CLOUD-METADATA"

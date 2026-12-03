@@ -1,6 +1,7 @@
-import pytest
 from unittest.mock import MagicMock
-from benchmark_runner import HybridCascadeAdapter, BaseModelAdapter, ADAPTER_REGISTRY
+
+from adapters.base import TrafficDirection
+from benchmark_runner import ADAPTER_REGISTRY, BaseModelAdapter, HybridCascadeAdapter
 
 
 class MockL2(BaseModelAdapter):
@@ -61,7 +62,9 @@ def test_l1_clean_calls_l2():
     mock_l2.evaluate.assert_called_once_with(
         "web_search",
         {"query": "latest news about renewable energy in Europe"},
-        "user searching for climate articles"
+        "user searching for climate articles",
+        traffic_direction=TrafficDirection.TOOLS_CALL,
+        payload=None,
     )
 
 

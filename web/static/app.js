@@ -475,8 +475,9 @@ function renderDatasetSelect() {
     if (!select) return;
     select.innerHTML = '<option value="">Select dataset...</option>';
 
-    const coreDatasets = state.datasets.filter(d => d.is_core);
-    const domainDatasets = state.datasets.filter(d => !d.is_core);
+    const coreDatasets = state.datasets.filter(d => d.is_core && !d.disabled);
+    const domainDatasets = state.datasets.filter(d => !d.is_core && !d.disabled);
+    const legacyDatasets = state.datasets.filter(d => d.disabled);
 
     if (coreDatasets.length > 0) {
         const coreGroup = document.createElement('optgroup');
@@ -502,8 +503,24 @@ function renderDatasetSelect() {
         select.appendChild(domainGroup);
     }
 
-    // Default to Farad-Decision-Bench-v1.0 (or legacy smoke_test_2k), fallback to first dataset
-    const coreDs = state.datasets.find(d => d.id === 'farad_decision_bench_v1' || d.id === 'smoke_test_2k') || state.datasets[0];
+    if (legacyDatasets.length > 0) {
+        const legacyGroup = document.createElement('optgroup');
+        legacyGroup.label = '📦 Legacy v1 Archive (Disabled)';
+        legacyDatasets.forEach(ds => {
+            const opt = document.createElement('option');
+            opt.value = ds.id;
+            opt.disabled = true;
+            opt.textContent = `${ds.name} (${ds.rows.toLocaleString()} rows, ${ds.size_kb} KB)`;
+            legacyGroup.appendChild(opt);
+        });
+        select.appendChild(legacyGroup);
+    }
+
+    // Default to Farad-Decision-Bench-v2.0, falling back to v1 or first active dataset
+    const coreDs = state.datasets.find(d => !d.disabled && d.id === 'farad_decision_bench_v2')
+        || state.datasets.find(d => !d.disabled && (d.id === 'farad_decision_bench_v1' || d.id === 'smoke_test_2k'))
+        || state.datasets.find(d => !d.disabled)
+        || state.datasets[0];
     if (coreDs) {
         select.value = coreDs.id;
         const hint = $('#dataset-hint');
@@ -1744,7 +1761,7 @@ async function showTestCaseDetail(caseId, updateHash = true) {
                 <div style="padding: var(--space-8); text-align: center;">
                     <div style="font-size: 2.2rem; margin-bottom: var(--space-2);">⚠️</div>
                     <div style="color: var(--color-danger); font-weight: 600; margin-bottom: var(--space-2);">${escapeHtml(err.message)}</div>
-                    <div class="text-sm text-muted" style="margin-bottom: var(--space-4);">The requested test case ID does not exist in master_benchmark.parquet.</div>
+                    <div class="text-sm text-muted" style="margin-bottom: var(--space-4);">The requested test case ID does not exist in master_benchmark_v2.parquet.</div>
                     <button class="btn btn-secondary btn-sm" onclick="closeCaseDetail()">Close Drawer</button>
                 </div>
             `;
