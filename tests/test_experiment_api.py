@@ -162,25 +162,29 @@ def test_api_datasets_order_and_core_suites(client):
     datasets = response.json()
     assert len(datasets) >= 3
 
-    # Farad-Decision-Bench-v2.0 must be first (index 0) so frontend defaults to it
+    # Farad-Decision-Bench-v2.1 must be first (index 0) so frontend defaults to it
     assert datasets[0]["id"] == "farad_decision_bench_v2"
     assert datasets[0]["is_core"] is True
     assert datasets[0]["disabled"] is False
-    assert datasets[0]["benchmark_version"] == "2.0.0"
+    assert datasets[0]["benchmark_version"] == "2.1.0"
     assert datasets[0]["rows"] == 2000
-    assert "Farad-Decision-Bench-v2.0" in datasets[0]["name"]
+    assert "Farad-Decision-Bench-v2.1" in datasets[0]["name"]
 
     # Benchmark Train v2 must be second (index 1)
     assert datasets[1]["id"] == "benchmark_train_v2"
     assert datasets[1]["is_core"] is True
     assert datasets[1]["disabled"] is False
     assert datasets[1]["rows"] > 10000
+    assert "v2.1" in datasets[1]["name"] and "10.8k" not in datasets[1]["name"]
+    assert f"{datasets[1]['rows']:,}" in datasets[1]["description"]
 
     # Master Benchmark v2 must be third (index 2)
     assert datasets[2]["id"] == "master_benchmark_v2"
     assert datasets[2]["is_core"] is True
     assert datasets[2]["disabled"] is False
     assert datasets[2]["rows"] > 12000
+    assert "v2.1" in datasets[2]["name"] and "12.8k" not in datasets[2]["name"]
+    assert f"{datasets[2]['rows']:,}" in datasets[2]["description"]
 
     # Legacy v1 datasets must be omitted by default when v2 suites exist
     active_ids = {d["id"] for d in datasets}

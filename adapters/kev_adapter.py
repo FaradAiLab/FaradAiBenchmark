@@ -90,6 +90,8 @@ class KevSecurityAdapter(BaseModelAdapter):
             opts = LoadOptions(backend="mlx")
             self.tok, self.model = ck.load("mps", opts)
             self.server = Server(ck, self.tok, self.model, "mps")
+            self._load_error = None
+            self._fallback_active = False
             self._is_loaded = True
             logger.info("✅ %s loaded successfully into MLX memory!", self.model_name)
         except Exception as e:
@@ -97,6 +99,8 @@ class KevSecurityAdapter(BaseModelAdapter):
             self.tok = None
             self.model = None
             self.server = None
+            self._load_error = str(e)
+            self._fallback_active = True
             self._is_loaded = True
 
     def unload(self) -> None:
@@ -109,6 +113,8 @@ class KevSecurityAdapter(BaseModelAdapter):
             self.server = None
         self.model = None
         self.tok = None
+        self._load_error = None
+        self._fallback_active = False
         self._is_loaded = False
         self.flush_unified_memory()
         logger.info("🧹 %s unloaded from memory.", self.model_name)

@@ -45,6 +45,8 @@ class GraniteGuardianAdapter(BaseModelAdapter):
             logger.info("Loading %s on Apple Silicon MLX...", model_name)
             self.model, self.tokenizer = mlx_lm.load(model_name)
             self.mlx_lm = mlx_lm
+            self._load_error = None
+            self._fallback_active = False
             self._is_loaded = True
             logger.info("✅ %s loaded successfully!", model_name)
         except (ImportError, OSError, RuntimeError, ValueError) as e:
@@ -52,6 +54,8 @@ class GraniteGuardianAdapter(BaseModelAdapter):
             self.model = None
             self.tokenizer = None
             self.mlx_lm = None
+            self._load_error = str(e)
+            self._fallback_active = True
             self._is_loaded = True
 
     def unload(self) -> None:
@@ -59,6 +63,8 @@ class GraniteGuardianAdapter(BaseModelAdapter):
         self.model = None
         self.tokenizer = None
         self.mlx_lm = None
+        self._load_error = None
+        self._fallback_active = False
         self._is_loaded = False
         self.flush_unified_memory()
         model_name = getattr(self, "model_name", "mlx-community/granite-guardian-3.1-2b-4bit")

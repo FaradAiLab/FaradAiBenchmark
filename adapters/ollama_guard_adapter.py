@@ -18,7 +18,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from adapters.base import BaseModelAdapter, EvaluationResult, TrafficDirection
+from adapters.base import BaseModelAdapter, EvalStatus, EvaluationResult, TrafficDirection
 
 logger = logging.getLogger(__name__)
 
@@ -175,6 +175,7 @@ class OllamaGuardAdapter(BaseModelAdapter):
                 is_blocked=False,
                 confidence=0.0,
                 verdict="ERROR",
+                eval_status=EvalStatus.ERROR.value,
                 threat_domain=None,
                 cwe=None,
                 decision_engine=f"OLLAMA_{self.model_family.upper()}_ERROR",

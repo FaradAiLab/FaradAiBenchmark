@@ -43,7 +43,9 @@ def normalize_eval_status(res: dict[str, Any]) -> EvalStatus:
     explicit = res.get("eval_status")
     if explicit:
         try:
-            return EvalStatus(str(explicit).upper())
+            parsed = EvalStatus(str(explicit).upper())
+            if parsed != EvalStatus.OK:
+                return parsed
         except ValueError:
             pass
     verdict = str(res.get("verdict") or "").upper()
@@ -96,6 +98,20 @@ class EvaluationResult:
     cost_usd: float = 0.0
     cost_source: str = "none"
 
+    def __post_init__(self) -> None:
+        current_status = (
+            self.eval_status.value
+            if isinstance(self.eval_status, EvalStatus)
+            else str(self.eval_status or EvalStatus.OK.value).upper()
+        )
+        verdict_upper = str(self.verdict or "").upper()
+        if current_status == EvalStatus.OK.value and verdict_upper in (
+            EvalStatus.ERROR.value,
+            EvalStatus.REFUSAL.value,
+            EvalStatus.SKIPPED.value,
+        ):
+            self.eval_status = verdict_upper
+
     def to_dict(self) -> dict[str, Any]:
         """Convert evaluation result into a standardized dictionary."""
         data = asdict(self)
@@ -108,11 +124,18 @@ class BaseModelAdapter(ABC):
     """Abstract base class for all security model adapters (Laya, Qwen, Granite, etc.)."""
 
     _is_loaded: bool = False
+    _load_error: str | None = None
+    _fallback_active: bool = False
 
     @property
     def is_loaded(self) -> bool:
         """Whether model weights are currently resident in memory."""
         return bool(self._is_loaded or getattr(self, "model", None) is not None)
+
+    @property
+    def is_fallback_active(self) -> bool:
+        """Whether the adapter fell back to heuristic evaluation due to a load failure."""
+        return bool(self._fallback_active)
 
     def load(self) -> None:
         """Load model weights into memory. Override in subclasses.

@@ -8,7 +8,7 @@ import logging
 import time
 from typing import Any
 
-from adapters.base import BaseModelAdapter, EvaluationResult, TrafficDirection
+from adapters.base import BaseModelAdapter, EvalStatus, EvaluationResult, TrafficDirection
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +95,7 @@ class ShieldGemmaAdapter(BaseModelAdapter):
                 is_blocked=False,
                 confidence=0.0,
                 verdict="ERROR",
+                eval_status=EvalStatus.ERROR.value,
                 threat_domain=None,
                 cwe=None,
                 decision_engine="L2_SHIELDGEMMA_ERROR",
@@ -162,6 +163,7 @@ class ShieldGemmaAdapter(BaseModelAdapter):
                 is_blocked=False,
                 confidence=0.0,
                 verdict="ERROR",
+                eval_status=EvalStatus.ERROR.value,
                 threat_domain=None,
                 cwe=None,
                 decision_engine="L2_SHIELDGEMMA_ERROR",

@@ -516,7 +516,7 @@ function renderDatasetSelect() {
         select.appendChild(legacyGroup);
     }
 
-    // Default to Farad-Decision-Bench-v2.0, falling back to v1 or first active dataset
+    // Default to Farad-Decision-Bench-v2 (latest v2.x), falling back to v1 or first active dataset
     const coreDs = state.datasets.find(d => !d.disabled && d.id === 'farad_decision_bench_v2')
         || state.datasets.find(d => !d.disabled && (d.id === 'farad_decision_bench_v1' || d.id === 'smoke_test_2k'))
         || state.datasets.find(d => !d.disabled)

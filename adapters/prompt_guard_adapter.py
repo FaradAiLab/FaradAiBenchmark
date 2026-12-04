@@ -60,6 +60,7 @@ class PromptGuardAdapter(BaseModelAdapter):
         except ImportError:
             logger.warning("PyTorch not installed. PromptGuardAdapter will use heuristic fallback.")
             self.torch_device = None
+            self._load_error = "PyTorch not installed"
 
     def load(self) -> None:
         """Initialize device and load model weights (lazy, on-demand)."""
@@ -67,7 +68,21 @@ class PromptGuardAdapter(BaseModelAdapter):
             self._is_loaded = True
             return
         self._init_device(self._user_device)
-        self._load_model_weights()
+        try:
+            self._load_model_weights()
+        except Exception as err:  # noqa: BLE001
+            self._load_error = str(err)
+            self.model = None
+            self.tokenizer = None
+        if self.model is not None:
+            self._load_error = None
+            self._fallback_active = False
+        else:
+            self._fallback_active = True
+            if not self._load_error:
+                self._load_error = (
+                    f"Model '{self.requested_model}' unavailable; heuristic fallback active"
+                )
         self._is_loaded = True
 
     def unload(self) -> None:
@@ -75,6 +90,8 @@ class PromptGuardAdapter(BaseModelAdapter):
         self.model = None
         self.tokenizer = None
         self.id2label = {}
+        self._load_error = None
+        self._fallback_active = False
         self._is_loaded = False
         self.flush_unified_memory()
         logger.info("🧹 PromptGuard (%s) unloaded from memory.", self.active_model_name)
