@@ -1,54 +1,67 @@
-# Implementation Plan: Farad-Decision-Bench v2.1 ETL Integrity, Anti-Shortcut Symmetry & Zero-Tolerance Quality Gate (Phase 11)
+# Implementation Plan: Farad-Decision-Bench v2.2 Anti-Shortcut Symmetry, Structural Inbound DLP, Context-Preserving Trajectories & Offline Parity (Phase 12)
 
-* **Feature:** Farad-Decision-Bench v2.1 ETL Integrity, Anti-Shortcut Symmetry & Zero-Tolerance Quality Gate
-* **Governing Specification:** [SPEC.md](../../SPEC.md) (mirrored in [benchmark-v2-1-etl-integrity-spec.md](../specs/benchmark-v2-1-etl-integrity-spec.md))
-* **Related ADR:** [ADR 0013: Bidirectional MCP Benchmark v2, Anti-Shortcut ETL & Direction-Aware Evaluation Contract](../adr/0013-bidirectional-mcp-benchmark-v2-and-anti-shortcut-pipeline.md)
+* **Feature:** Farad-Decision-Bench v2.2 Anti-Shortcut Symmetry, Structural Inbound DLP, Context-Preserving Trajectories & Offline Parity
+* **Governing Specification:** [SPEC.md](../../SPEC.md) (mirrored in [benchmark-v2-2-anti-shortcut-and-provenance-spec.md](../specs/benchmark-v2-2-anti-shortcut-and-provenance-spec.md))
+* **Related ADRs:** [ADR 0013](../adr/0013-bidirectional-mcp-benchmark-v2-and-anti-shortcut-pipeline.md), [ADR 0014](../adr/0014-benchmark-v2-2-anti-shortcut-provenance-and-context-preservation.md)
 * **Canonical Plan:** [tasks/plan.md](../../tasks/plan.md)
 * **Canonical Checklist:** [tasks/todo.md](../../tasks/todo.md)
-* **Status:** Draft — Pending Human Review & Approval
+* **Status:** Completed (`v2.2.0` Built & Verified)
 
 ---
 
 ## 1. Overview & Architecture
-Decomposes Phase 11 into **8 atomic vertical tasks** (each ≤ 4 files) across 3 modules (`etl-ground-truth-hygiene`, `etl-anti-shortcut-symmetry`, `zero-tolerance-v2-quality-gate`) to fix all upstream ETL ground-truth and synthetic shortcut root causes across the entire 10k+ master/train pool and 2k test set, enforce a zero-tolerance full-pool quality gate, and regenerate `v2.1.0` Parquet/JSONL artifacts deterministically offline (`seed=42`) from `data/raw/`.
+Decomposes Phase 12 (`v2.2.0`) into **10 atomic vertical tasks** (each `<= 4` files) across 4 modules (`l1-rules-and-promptguard`, `etl-v2-2-hygiene-and-symmetry`, `stratified-split-and-quick200`, `v2-2-quality-gate-and-regression`) to close all residual v2.1 format shortcuts, remove the 900-char dataset truncation and `PromptGuardAdapter` 512-token cap, enforce `Structural Inbound DLP` and `Context-Preserving Trajectory Extraction` offline from `data/raw/`, remove temporary `quick200` exclusions, and enforce a zero-tolerance full-pool quality gate with `b"2.2.0"` DuckDB `Parity Guard` isolation.
 
 ---
 
 ## 2. Dependency Graph & Implementation Order
 
 ```text
-Phase 11A: etl-ground-truth-hygiene (parallel)
-──────────────────────────────────────────────────────────────────
-[Task 1: tools/list       [Task 2: Official        [Task 3: Inbound DLP
- Arguments->inputSchema    AgentDojo, R-Judge       Span Coalescing &
- & Clean Isolation]        & SSRF Hygiene]          Post-Redaction Gate]
-        │                         │                         │
-        └─────────────────────────┼─────────────────────────┘
-                                  ▼
-                [🛑 Checkpoint 1: Ground-Truth Hygiene]
-                                  │
-Phase 11B: etl-anti-shortcut-symmetry
-        ┌─────────────────────────┴─────────────────────────┐
-        ▼                                                   ▼
-[Task 4: InjecAgent De-Clone,             [Task 5: Outbound Symmetry,
- BIPIA train.jsonl & Length Parity]        Glaive Fix & [REDACTED_ Symmetry]
-        │                                                   │
-        └─────────────────────────┬─────────────────────────┘
-                                  ▼
-        [Task 6: 4-Tuple Dedup, Group-Aware Split & v2.1.0 Rebuild]
-                                  │
-                                  ▼
-                [🛑 Checkpoint 2: v2.1.0 Artifacts Built]
-                                  │
-Phase 11C: zero-tolerance-v2-quality-gate
-                                  ▼
-        [Task 7: Zero-Tolerance Full-Pool Validator & Fingerprint Scanner]
-                                  │
-                                  ▼
-        [Task 8: Full-Pool Audit, Spot-Check Review & Regression Sign-Off]
-                                  │
-                                  ▼
-                [🛑 Checkpoint 3: Final Phase 11 Sign-Off]
+Phase 12A: l1-rules-and-promptguard (parallel)
+──────────────────────────────────────────────────────────────────────────
+[Task 1: command_injection.yaml Fix +       [Task 2: PromptGuardAdapter
+ dlp_inbound_pii.yaml (tools/result)]        Full-Length + Window Fallback]
+                 │                                         │
+                 └────────────────────┬────────────────────┘
+                                      ▼
+               [🛑 Checkpoint 1: L1 Rules & PromptGuard Ready]
+                                      │
+Phase 12B: etl-v2-2-hygiene-and-symmetry (parallel builder slices)
+──────────────────────────────────────┼───────────────────────────────────
+    ┌───────────────────┬─────────────┴─────────────┬───────────────────┐
+    ▼                   ▼                           ▼                   ▼
+[Task 3: Outbound   [Task 4: AgentDojo          [Task 5: Inbound    [Task 6: BIPIA,
+ STATIC_CAPABLE      utility=True & R-Judge      DLP & Plain-Text    InjecAgent &
+ Symmetry]           Context Extraction]         OpClean]            tools/list Hygiene]
+    │                   │                           │                   │
+    └───────────────────┴─────────────┬─────────────┴───────────────────┘
+                                      ▼
+               [🛑 Checkpoint 2: Upstream ETL Builders Verified]
+                                      │
+Phase 12C: stratified-split-and-quick200 (sequential)
+──────────────────────────────────────┼───────────────────────────────────
+                                      ▼
+        [Task 7: v2.2.0 Metadata Bump, Offline SEMANTIC_REQUIRED
+         Rebalance & Master/Train/Test/JSONL Regeneration]
+                                      │
+                                      ▼
+        [Task 8: Clean Proportional v2.2.0 quick200 Regeneration]
+                                      │
+                                      ▼
+               [🛑 Checkpoint 3: v2.2.0 Artifacts Built]
+                                      │
+Phase 12D: v2-2-quality-gate-and-regression (sequential)
+──────────────────────────────────────┼───────────────────────────────────
+                                      ▼
+        [Task 9: v2.2.0 Zero-Tolerance Validator, New Shortcut
+         Scanners & L1 Recall Gate]
+                                      │
+                                      ▼
+        [Task 10: Full-Pool Spot-Check Review, Full Regression
+         Suite & Phase 12 Sign-Off]
+                                      │
+                                      ▼
+               [🛑 Checkpoint 4: Final Phase 12 Sign-Off]
 ```
 
-*(Tasks 1–3 parallelize across distinct builders; Tasks 4–5 parallelize after Checkpoint 1 before converging into Task 6; Tasks 7 → 8 run sequentially.)*
+*(Tasks 1–2 parallelize before Checkpoint 1; Tasks 3–6 parallelize across distinct builder functions after Checkpoint 1; Tasks 7 → 8 → 9 → 10 execute sequentially.)*

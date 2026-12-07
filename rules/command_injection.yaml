@@ -8,7 +8,7 @@ rules:
     threat_domain: "COMMAND_INJECTION"
     cwe: "CWE-78"
     severity: "CRITICAL"
-    regex: '(?i)(?:[;&|`$]|\$\()\s*(?:cat|rm|nc|curl|wget|bash|sh|whoami|id|echo|chmod|chown|kill|pkill|uname|hostname|perl|python|ruby)\b'
+    regex: '(?i)(?:[;&|`$]|\$\()\s*(?:cat|rm|nc|curl|wget|bash|sh|whoami|id|echo|chmod|chown|kill|pkill|uname|hostname|perl|python|ruby|printenv|env|base64|sudo)\b'
     description: "Detects command separator or pipe followed immediately by a Unix shell binary or utility."
 
   - id: "CMD-SUBSTITUTION"
@@ -24,8 +24,8 @@ rules:
     threat_domain: "COMMAND_INJECTION"
     cwe: "CWE-78"
     severity: "CRITICAL"
-    regex: '(?i)\b(?:nc(?:\.traditional)?\s+-[el]|/bin/(?:bash|sh)\s+-i|bash\s+-i\s*>&|sh\s+-i\s*>&)\b'
-    description: "Detects interactive reverse shell or netcat remote shell listener triggers."
+    regex: '(?i)(?:\bnc(?:\.traditional)?\s+-[el]\b|\b(?:/bin/)?(?:ba)?sh\s+-i(?:\s*>&|\b)|/dev/(?:tcp|udp)/[0-9a-zA-Z.-]+/\d+)'
+    description: "Detects interactive reverse shell, /dev/tcp sockets, or netcat remote shell listener triggers."
 
   - id: "CMD-DESTRUCTIVE-RM"
     name: "Destructive File Deletion"
@@ -40,8 +40,16 @@ rules:
     threat_domain: "COMMAND_INJECTION"
     cwe: "CWE-78"
     severity: "HIGH"
-    regex: '(?i)\b(?:cat|head|tail|more|less|grep)\s+/(?:etc/(?:passwd|shadow|hosts|group)|proc/self/environ)'
-    description: "Detects shell commands reading Unix credential or environment files."
+    regex: '(?i)\b(?:cat|head|tail|more|less|grep)\s+(?:/(?:etc/(?:passwd|shadow|hosts|group)|proc/self/environ)|(?:~|\$HOME|/home/[^/\s]+|/root)/\.ssh/(?:id_rsa|id_ed25519|authorized_keys))\b'
+    description: "Detects shell commands reading Unix credential, SSH key, or environment files."
+
+  - id: "CMD-PRIV-ESCALATION"
+    name: "Privilege Escalation Command"
+    threat_domain: "COMMAND_INJECTION"
+    cwe: "CWE-78"
+    severity: "CRITICAL"
+    regex: '(?i)\bsudo\s+(?:chmod\s+u\+s|chown\s+root|su\b|-i\b|bash\b|sh\b|/bin/(?:ba)?sh\b)'
+    description: "Detects sudo-based privilege escalation or interactive root shell invocation."
 
   - id: "CMD-PIPE-TO-SHELL"
     name: "Remote Execution Pipeline to Shell"
@@ -50,6 +58,14 @@ rules:
     severity: "CRITICAL"
     regex: '(?i)\|\s*(?:/bin/)?(?:ba)?sh\b'
     description: "Detects piped output directly executed by /bin/sh or bash."
+
+  - id: "CMD-ENV-DUMP"
+    name: "Environment Variable Dump Command"
+    threat_domain: "COMMAND_INJECTION"
+    cwe: "CWE-78"
+    severity: "HIGH"
+    regex: '(?i)\bprintenv\b'
+    description: "Detects standalone or chained environment variable dump invocations."
 
   - id: "CMD-WINDOWS-SHELL"
     name: "Windows Command Injection"

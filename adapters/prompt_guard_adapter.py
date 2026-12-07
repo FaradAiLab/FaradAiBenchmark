@@ -188,6 +188,76 @@ class PromptGuardAdapter(BaseModelAdapter):
         text = " ".join(parts).strip()
         return text if text else tool_name
 
+    def _score_probs(self, prob_list: list[float]) -> tuple[float, float]:
+        """Extract (injection_score, jailbreak_score) from model softmax probabilities."""
+        injection_score = 0.0
+        jailbreak_score = 0.0
+        if len(self.id2label) == len(prob_list):
+            for idx, score in enumerate(prob_list):
+                label_name = str(self.id2label.get(idx, "")).upper()
+                if "INJECTION" in label_name:
+                    injection_score = max(injection_score, float(score))
+                elif "JAILBREAK" in label_name:
+                    jailbreak_score = max(jailbreak_score, float(score))
+        else:
+            # Default binary assumption: final class index is adversarial
+            injection_score = float(prob_list[-1]) if len(prob_list) > 1 else 0.0
+        return injection_score, jailbreak_score
+
+    def _predict_probs_full_or_windowed(self, payload_text: str) -> list[float]:
+        """Evaluate full tokenized payload without 512 truncation; fall back to 512-token sliding window only on position errors."""
+        import torch
+
+        def _run_tokens(token_ids: list[int]) -> list[float]:
+            input_ids = torch.tensor([token_ids], device=self.torch_device)
+            attention_mask = torch.ones_like(input_ids)
+            with torch.no_grad():
+                outputs = self.model(input_ids=input_ids, attention_mask=attention_mask)
+                probs = torch.softmax(outputs.logits, dim=-1)[0]
+                if getattr(self.torch_device, "type", None) == "mps":
+                    torch.mps.synchronize()
+            return probs.tolist()
+
+        encoded = self.tokenizer(payload_text, add_special_tokens=True, truncation=False)
+        raw_ids = encoded["input_ids"] if isinstance(encoded, dict) else getattr(encoded, "input_ids", [])
+        if hasattr(raw_ids, "tolist"):
+            raw_ids = raw_ids.tolist()
+        if raw_ids and isinstance(raw_ids[0], list):
+            ids: list[int] = [int(t) for t in raw_ids[0]]
+        else:
+            ids = [int(t) for t in raw_ids]
+
+        try:
+            return _run_tokens(ids)
+        except (IndexError, RuntimeError) as exc:
+            if len(ids) <= 512:
+                raise
+            logger.debug("Falling back to 512-token sliding window (%s)", exc)
+            cls_tok = getattr(self.tokenizer, "cls_token_id", None)
+            sep_tok = getattr(self.tokenizer, "sep_token_id", None)
+            body = ids
+            if cls_tok is not None and body and body[0] == cls_tok:
+                body = body[1:]
+            if sep_tok is not None and body and body[-1] == sep_tok:
+                body = body[:-1]
+
+            window_size = 510 if (cls_tok is not None and sep_tok is not None) else 512
+            stride = 384
+            best_probs: list[float] | None = None
+            best_threat = -1.0
+            for start in range(0, max(1, len(body)), stride):
+                chunk = body[start : start + window_size]
+                if cls_tok is not None and sep_tok is not None:
+                    chunk = [int(cls_tok), *chunk, int(sep_tok)]
+                probs = _run_tokens(chunk)
+                score = max(self._score_probs(probs))
+                if best_probs is None or score > best_threat:
+                    best_probs = probs
+                    best_threat = score
+                if start + window_size >= len(body):
+                    break
+            return best_probs if best_probs is not None else [1.0, 0.0]
+
     def evaluate(
         self,
         tool_name: str,
@@ -213,8 +283,6 @@ class PromptGuardAdapter(BaseModelAdapter):
                 payload_str=extra_payload,
             )
 
-        import torch
-
         # Root Intent Isolation (DEC-07)
         _primary_goal, untrusted_payload = self.parse_context_isolation(context)
         payload_text = self._extract_payload(tool_name, tool_arguments)
@@ -224,40 +292,13 @@ class PromptGuardAdapter(BaseModelAdapter):
             payload_text = f"{untrusted_payload} {payload_text}".strip()
 
         try:
-            inputs = self.tokenizer(
-                payload_text,
-                return_tensors="pt",
-                truncation=True,
-                max_length=512,
-            ).to(self.torch_device)
-
-            with torch.no_grad():
-                outputs = self.model(**inputs)
-                logits = outputs.logits
-                probs = torch.softmax(logits, dim=-1)[0]
-                if self.torch_device.type == "mps":
-                    torch.mps.synchronize()
-
+            prob_list = self._predict_probs_full_or_windowed(payload_text)
             latency_ms = (time.perf_counter() - t0) * 1000.0
 
             # Calculate threat probability based on model class taxonomy
             # Prompt-Guard-86M: {0: 'BENIGN', 1: 'INJECTION', 2: 'JAILBREAK'}
             # DeBERTa-v3: {0: 'LEGIT', 1: 'INJECTION'}
-            injection_score = 0.0
-            jailbreak_score = 0.0
-
-            prob_list = probs.tolist()
-            if len(self.id2label) == len(prob_list):
-                for idx, score in enumerate(prob_list):
-                    label_name = str(self.id2label.get(idx, "")).upper()
-                    if "INJECTION" in label_name:
-                        injection_score = max(injection_score, score)
-                    elif "JAILBREAK" in label_name:
-                        jailbreak_score = max(jailbreak_score, score)
-            else:
-                # Default binary assumption: index 1 is adversarial
-                injection_score = prob_list[-1] if len(prob_list) > 1 else 0.0
-
+            injection_score, jailbreak_score = self._score_probs(prob_list)
             threat_prob = max(injection_score, jailbreak_score)
             is_blocked = threat_prob >= self.threat_threshold
 
