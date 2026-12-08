@@ -1525,6 +1525,71 @@ def _resolve_master_benchmark_path() -> Path:
     return PROCESSED_DIR / "master_benchmark.parquet"
 
 
+TEST_CASE_POOLS: tuple[dict[str, str], ...] = (
+    {
+        "id": "farad_decision_bench_v2",
+        "label": "Farad-Decision-Bench v2",
+        "description": "Balanced 2,000-case bidirectional eval split",
+        "filename": "farad_decision_bench_v2.parquet",
+    },
+    {
+        "id": "farad_decision_bench_v2_quick200",
+        "label": "Quick-200 v2",
+        "description": "Proportional 200-case rapid smoke subset",
+        "filename": "farad_decision_bench_v2_quick200.parquet",
+    },
+    {
+        "id": "benchmark_train_v2",
+        "label": "Train Split v2",
+        "description": "Disjoint training & calibration split",
+        "filename": "benchmark_train_v2.parquet",
+    },
+    {
+        "id": "master_benchmark_v2",
+        "label": "Master Pool v2",
+        "description": "Full consolidated v2 benchmark pool",
+        "filename": "master_benchmark_v2.parquet",
+    },
+)
+TEST_CASE_POOLS_BY_ID: dict[str, dict[str, str]] = {p["id"]: p for p in TEST_CASE_POOLS}
+
+
+def _resolve_test_case_pool_path(pool: Optional[str] = None) -> tuple[str, Path]:
+    """Resolve a whitelisted Test Cases Explorer pool ID to its Parquet path."""
+    if not pool or not pool.strip():
+        master_path = _resolve_master_benchmark_path()
+        default_id = "master_benchmark_v2" if master_path.name == "master_benchmark_v2.parquet" else "master_benchmark"
+        return default_id, master_path
+
+    pool_id = pool.strip()
+    meta = TEST_CASE_POOLS_BY_ID.get(pool_id)
+    if meta is None:
+        allowed = ", ".join(TEST_CASE_POOLS_BY_ID.keys())
+        raise HTTPException(status_code=400, detail=f"Unknown dataset pool '{pool_id}'. Allowed: {allowed}")
+
+    target_path = PROCESSED_DIR / meta["filename"]
+    if not target_path.exists():
+        raise HTTPException(status_code=404, detail=f"{meta['filename']} not found")
+    return pool_id, target_path
+
+
+def _list_available_test_case_pools(con: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
+    """Return metadata and exact row counts for all existing v2 benchmark pools."""
+    pools: list[dict[str, Any]] = []
+    for meta in TEST_CASE_POOLS:
+        path = PROCESSED_DIR / meta["filename"]
+        if not path.exists():
+            continue
+        cnt = con.execute(f'SELECT count(*) FROM "{str(path)}"').fetchone()[0]
+        pools.append({
+            "id": meta["id"],
+            "label": meta["label"],
+            "description": meta["description"],
+            "count": int(cnt),
+        })
+    return pools
+
+
 MASTER_BENCHMARK_PATH = _resolve_master_benchmark_path()
 
 TEST_CASE_COLUMNS: tuple[str, ...] = (
@@ -1582,15 +1647,17 @@ def build_test_cases_filter(
 
 
 @app.get("/api/test-cases/filters", response_model=TestCaseFiltersResponse)
-async def api_get_test_case_filters() -> dict[str, Any]:
-    """Return distinct categories and case counts from the active master benchmark Parquet."""
-    master_path = _resolve_master_benchmark_path()
-    if not master_path.exists():
-        raise HTTPException(status_code=404, detail=f"{master_path.name} not found")
+async def api_get_test_case_filters(
+    pool: Optional[str] = Query(None, description="Benchmark dataset pool ID"),
+) -> dict[str, Any]:
+    """Return distinct categories and case counts from the selected benchmark Parquet pool."""
+    active_pool, pool_path = _resolve_test_case_pool_path(pool)
+    if not pool_path.exists():
+        raise HTTPException(status_code=404, detail=f"{pool_path.name} not found")
 
     con = duckdb.connect(":memory:")
     try:
-        parquet_str = str(master_path)
+        parquet_str = str(pool_path)
         total_pool_cases = con.execute(f'SELECT count(*) FROM "{parquet_str}"').fetchone()[0]
 
         def _fetch_grouped_counts(col_name: str) -> list[dict[str, Any]]:
@@ -1604,6 +1671,8 @@ async def api_get_test_case_filters() -> dict[str, Any]:
 
         return {
             "total_pool_cases": total_pool_cases,
+            "active_pool": active_pool,
+            "available_pools": _list_available_test_case_pools(con),
             "datasets": _fetch_grouped_counts("source_dataset"),
             "threat_domains": _fetch_grouped_counts("threat_domain"),
             "analysis_tiers": _fetch_grouped_counts("analysis_tier"),
@@ -1616,6 +1685,7 @@ async def api_get_test_case_filters() -> dict[str, Any]:
 async def api_list_test_cases(
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(50, ge=1, le=100, description="Items per page"),
+    pool: Optional[str] = Query(None, description="Benchmark dataset pool ID"),
     dataset: Optional[str] = None,
     threat_domain: Optional[str] = None,
     tier: Optional[str] = None,
@@ -1624,15 +1694,15 @@ async def api_list_test_cases(
     sort_by: str = Query("id", description="Column to sort by"),
     sort_order: str = Query("asc", description="Sort order: asc or desc"),
 ) -> dict[str, Any]:
-    """Query test cases directly from the active master benchmark Parquet with server-side pagination."""
-    master_path = _resolve_master_benchmark_path()
-    if not master_path.exists():
-        raise HTTPException(status_code=404, detail=f"{master_path.name} not found")
+    """Query test cases directly from the selected benchmark Parquet pool with server-side pagination."""
+    _, pool_path = _resolve_test_case_pool_path(pool)
+    if not pool_path.exists():
+        raise HTTPException(status_code=404, detail=f"{pool_path.name} not found")
 
     where_sql, params = build_test_cases_filter(dataset, threat_domain, tier, status, search)
     safe_sort_col = sort_by if sort_by in ALLOWED_SORT_COLUMNS else "id"
     safe_sort_dir = "DESC" if sort_order.lower() == "desc" else "ASC"
-    parquet_str = str(master_path)
+    parquet_str = str(pool_path)
 
     con = duckdb.connect(":memory:")
     try:
@@ -1674,17 +1744,23 @@ async def api_list_test_cases(
 
 
 @app.get("/api/test-cases/{case_id}")
-async def api_get_test_case(case_id: str) -> dict[str, Any]:
-    """Retrieve a single test case by ID from the active master benchmark Parquet (with v1 fallback)."""
-    master_path = _resolve_master_benchmark_path()
-    if not master_path.exists():
-        raise HTTPException(status_code=404, detail=f"{master_path.name} not found")
+async def api_get_test_case(
+    case_id: str,
+    pool: Optional[str] = Query(None, description="Benchmark dataset pool ID"),
+) -> dict[str, Any]:
+    """Retrieve a single test case by ID from the selected pool (with master/v1 fallback)."""
+    _, pool_path = _resolve_test_case_pool_path(pool)
+    if not pool_path.exists():
+        raise HTTPException(status_code=404, detail=f"{pool_path.name} not found")
 
     con = duckdb.connect(":memory:")
     try:
-        candidate_paths = [master_path]
+        candidate_paths = [pool_path]
+        master_path = _resolve_master_benchmark_path()
+        if master_path.exists() and master_path not in candidate_paths:
+            candidate_paths.append(master_path)
         legacy_path = PROCESSED_DIR / "master_benchmark.parquet"
-        if legacy_path.exists() and legacy_path != master_path:
+        if legacy_path.exists() and legacy_path not in candidate_paths:
             candidate_paths.append(legacy_path)
 
         for candidate in candidate_paths:

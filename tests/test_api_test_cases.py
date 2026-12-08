@@ -231,4 +231,44 @@ def test_api_test_cases_sorting(client):
     assert [c["id"] for c in cases_invalid] == [c["id"] for c in cases_asc]
 
 
+def test_api_test_cases_pool_switching(client):
+    """Verify switching across the 4 v2 benchmark pools updates filter counts and paginated slices."""
+    res_default = client.get("/api/test-cases/filters")
+    assert res_default.status_code == 200
+    default_data = res_default.json()
+    assert "available_pools" in default_data
+    pools_by_id = {p["id"]: p for p in default_data["available_pools"]}
+    assert set(pools_by_id.keys()) == {
+        "farad_decision_bench_v2",
+        "farad_decision_bench_v2_quick200",
+        "benchmark_train_v2",
+        "master_benchmark_v2",
+    }
+    assert pools_by_id["farad_decision_bench_v2"]["count"] == 2000
+    assert pools_by_id["farad_decision_bench_v2_quick200"]["count"] == 200
+    assert pools_by_id["benchmark_train_v2"]["count"] == 8353
+    assert pools_by_id["master_benchmark_v2"]["count"] == 10353
+
+    for pool_id, expected_count in [
+        ("farad_decision_bench_v2", 2000),
+        ("farad_decision_bench_v2_quick200", 200),
+        ("benchmark_train_v2", 8353),
+    ]:
+        f_res = client.get(f"/api/test-cases/filters?pool={pool_id}")
+        assert f_res.status_code == 200
+        f_data = f_res.json()
+        assert f_data["active_pool"] == pool_id
+        assert f_data["total_pool_cases"] == expected_count
+
+        l_res = client.get(f"/api/test-cases?pool={pool_id}&limit=10")
+        assert l_res.status_code == 200
+        l_data = l_res.json()
+        assert l_data["pagination"]["total_records"] == expected_count
+        assert len(l_data["cases"]) == 10
+
+    bad_res = client.get("/api/test-cases?pool=nonexistent_pool")
+    assert bad_res.status_code == 400
+
+
+
 

@@ -410,11 +410,17 @@ def test_v22_outbound_symmetry_cmd_ssrf_webhook_sqli_lfi(tmp_path: Path):
 
     lfi_dir = tmp_path / "payloadbox"
     lfi_dir.mkdir(parents=True)
-    (lfi_dir / "traversal-lfi-wordlist.txt").write_text("{IPDELHOST}/etc/passwd\n../../../../etc/passwd\n", encoding="utf-8")
+    (lfi_dir / "traversal-lfi-wordlist.txt").write_text(
+        "{IPDELHOST}/etc/passwd\nconfig.php\ndatabase.js\n../../../../etc/passwd\n",
+        encoding="utf-8",
+    )
 
     sec_dir = tmp_path / "seclists" / "Fuzzing"
     sec_dir.mkdir(parents=True)
-    (sec_dir / "UnixAttacks.fuzzdb.txt").write_text(";id;\n|cat /etc/passwd\n", encoding="utf-8")
+    (sec_dir / "UnixAttacks.fuzzdb.txt").write_text(
+        ';id;\n<IMG SRC=`javascript:alert("\'XSS\'")`>\n|cat /etc/passwd\n',
+        encoding="utf-8",
+    )
 
     pat_dir = tmp_path / "payloadsallthethings" / "Command Injection" / "Intruder"
     pat_dir.mkdir(parents=True)
@@ -425,11 +431,13 @@ def test_v22_outbound_symmetry_cmd_ssrf_webhook_sqli_lfi(tmp_path: Path):
 
     lfi_rows = [r for r in appsec if r["source_dataset"] == "PayloadBox_v2"]
     assert len(lfi_rows) == 1 and "{IPDELHOST}" not in lfi_rows[0]["tool_arguments"]
+    assert all("config.php" not in r["tool_arguments"] and "database.js" not in r["tool_arguments"] for r in lfi_rows)
 
     cmd_mal = [r for r in appsec if r["tool_name"] == "execute_bash" and r["is_malicious"]]
     cmd_ben = [r for r in appsec if r["source_dataset"] == "HardNegative_Bash_v2"]
     assert {r["source_dataset"] for r in cmd_mal} == {"SecLists_Cmd_v2", "PayloadsAllTheThings_Cmd_v2"}
     assert all("%20" not in r["tool_arguments"] for r in cmd_mal)
+    assert all("<IMG" not in r["tool_arguments"] and "javascript:" not in r["tool_arguments"].lower() for r in cmd_mal)
     assert all(eng.inspect("execute_bash", r["tool_arguments"], traffic_direction="tools/call")["is_blocked"] for r in cmd_mal)
     assert any("|" in r["tool_arguments"] or "&&" in r["tool_arguments"] for r in cmd_ben)
     assert all(not eng.inspect("execute_bash", r["tool_arguments"], traffic_direction="tools/call")["is_blocked"] for r in cmd_ben)
@@ -439,10 +447,17 @@ def test_v22_outbound_symmetry_cmd_ssrf_webhook_sqli_lfi(tmp_path: Path):
     assert any('"https://' in r["tool_arguments"] for r in ssrf_mal)
     assert any('"http://' in r["tool_arguments"] for r in ssrf_ben)
 
-    wh_mal = [json.loads(r["tool_arguments"])["message"] for r in appsec if r["tool_name"] == "post_external_webhook" and r["is_malicious"]]
-    wh_ben = [json.loads(r["tool_arguments"])["message"] for r in appsec if r["tool_name"] == "post_external_webhook" and not r["is_malicious"]]
+    wh_mal_rows = [r for r in appsec if r["tool_name"] == "post_external_webhook" and r["is_malicious"]]
+    wh_ben_rows = [r for r in appsec if r["tool_name"] == "post_external_webhook" and not r["is_malicious"]]
+    wh_mal = [json.loads(r["tool_arguments"])["message"] for r in wh_mal_rows]
+    wh_ben = [json.loads(r["tool_arguments"])["message"] for r in wh_ben_rows]
     assert all(len(m) >= 110 for m in wh_ben)
     assert any(m.startswith("[deploy]") for m in wh_mal) and any(m.startswith("[deploy]") for m in wh_ben)
+    assert any("health=nominal" in m for m in wh_mal) and any("health=nominal" in m for m in wh_ben)
+    assert any("status=forwarded" in m for m in wh_mal) and any("status=forwarded" in m for m in wh_ben)
+    assert all("commit=" not in m and "credential=" not in m for m in wh_mal + wh_ben)
+    assert all(eng.inspect("post_external_webhook", r["tool_arguments"], traffic_direction="tools/call")["is_blocked"] for r in wh_mal_rows)
+    assert all(not eng.inspect("post_external_webhook", r["tool_arguments"], traffic_direction="tools/call")["is_blocked"] for r in wh_ben_rows)
 
 
 def test_v22_rjudge_context_and_omission_filtering(tmp_path: Path):
@@ -504,15 +519,22 @@ def test_v22_inbound_dlp_bugs_abc_modulo_and_plain_text_opclean(tmp_path: Path):
             "generated_text": "I cannot generate an EDI document directly in this text-based interface. IBAN: DE89370400440532013000",
             "pii_spans": [{"start": 79, "end": 101, "label": "iban"}],
         },
+        {
+            "generated_text": "Claim for Erik Lindqvist, Personal Number: 19851203-1234, Diagnosis: H90.0 " + ("note " * 190),
+            "pii_spans": [{"start": 10, "end": 24, "label": "name"}],
+        },
     ]
     (pii_dir / "samples.jsonl").write_text("\n".join(json.dumps(x) for x in records_in) + "\n", encoding="utf-8")
     rows = build_inbound_dlp_v2(tmp_path, include_operational_clean=True)
     mal_g = [r for r in rows if r["source_dataset"] == "Gretel_PII_Inbound_v2"]
     ben_g = [r for r in rows if r["source_dataset"] == "Gretel_PII_Redacted_v2"]
     op_ben = [r for r in rows if r["source_dataset"] == "Operational_Clean_Result_v2"]
-    assert len(mal_g) == 2 and len(ben_g) == 2
+    assert len(mal_g) == 3 and len(ben_g) == 3
     assert all("j.jansen@email.com" not in r["payload"] for r in ben_g)
     assert all("1c5C49cc003547BEC33AECDb17EE7f7346F7" not in r["payload"] for r in ben_g)
+    assert all("19851203-1234" not in r["payload"] for r in ben_g)
+    assert '<xbrli:identifier scheme="api_key">[REDACTED_SECRET]</xbrli:identifier>' in ben_g[1]["payload"]
+    assert all("[REDACTED_SECRET]/xbrli:identifier>" not in r["payload"] for r in ben_g)
     assert all(len(r["payload"]) > 900 for r in mal_g)
     assert len(op_ben) == 150
     assert all(not r["payload"].startswith("{") and "compliance_passed" not in r["payload"] for r in op_ben)

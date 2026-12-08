@@ -36,6 +36,9 @@ const state = {
         activeReport: null,
     },
     testCases: {
+        pool: 'farad_decision_bench_v2',
+        loadedPool: null,
+        availablePools: [],
         page: 1,
         limit: 50,
         dataset: 'all',
@@ -1289,8 +1292,10 @@ function switchPage(page, updateHash = true) {
 // ─── Test Cases Explorer (ISSUE-006 & ISSUE-007) ───────────────────────────
 
 async function initTestCasesPage() {
-    if (!state.testCases.filtersLoaded) {
+    if (!state.testCases.filtersLoaded || state.testCases.loadedPool !== state.testCases.pool) {
         await loadTestCaseFilters();
+    } else {
+        renderTestCasePoolBar();
     }
     if (!state.testCases.eventsBound) {
         bindTestCaseEvents();
@@ -1299,11 +1304,74 @@ async function initTestCasesPage() {
     await loadTestCases();
 }
 
+function renderTestCasePoolBar() {
+    const bar = $('#tc-pool-bar');
+    if (!bar) return;
+
+    const pools = state.testCases.availablePools || [];
+    if (!pools.length) {
+        bar.innerHTML = '';
+        return;
+    }
+
+    bar.innerHTML = pools.map(p => {
+        const isActive = p.id === state.testCases.pool;
+        return `
+            <button
+                type="button"
+                class="tc-pool-btn ${isActive ? 'active' : ''}"
+                data-pool-id="${escapeHtml(p.id)}"
+                role="tab"
+                aria-selected="${isActive ? 'true' : 'false'}"
+                title="${escapeHtml(p.description || p.label)}"
+            >
+                <span class="tc-pool-meta">
+                    <span class="tc-pool-label">${escapeHtml(p.label)}</span>
+                    <span class="tc-pool-desc">${escapeHtml(p.description || '')}</span>
+                </span>
+                <span class="tc-pool-count">${Number(p.count || 0).toLocaleString()}</span>
+            </button>
+        `;
+    }).join('');
+
+    bar.querySelectorAll('.tc-pool-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const nextPool = btn.getAttribute('data-pool-id');
+            if (nextPool) selectTestCasePool(nextPool);
+        });
+    });
+}
+
+async function selectTestCasePool(poolId) {
+    if (!poolId || poolId === state.testCases.pool) return;
+    const tc = state.testCases;
+    tc.pool = poolId;
+    tc.page = 1;
+    tc.dataset = 'all';
+    tc.threat_domain = 'all';
+    tc.tier = 'all';
+    tc.status = 'all';
+    renderTestCasePoolBar();
+    await loadTestCaseFilters();
+    syncTestCaseFilterControls();
+    await loadTestCases(true);
+}
+
 async function loadTestCaseFilters() {
     try {
-        const res = await fetch('/api/test-cases/filters');
+        const poolParam = state.testCases.pool ? `?pool=${encodeURIComponent(state.testCases.pool)}` : '';
+        const res = await fetch(`/api/test-cases/filters${poolParam}`);
         if (!res.ok) throw new Error('Failed to load test case filters');
         const data = await res.json();
+
+        if (Array.isArray(data.available_pools)) {
+            state.testCases.availablePools = data.available_pools;
+        }
+        if (data.active_pool) {
+            state.testCases.pool = data.active_pool;
+        }
+        state.testCases.loadedPool = state.testCases.pool;
+        renderTestCasePoolBar();
 
         // Total cases
         const totalEl = $('#tc-total-count');
@@ -1313,26 +1381,36 @@ async function loadTestCaseFilters() {
         const dsSelect = $('#tc-filter-dataset');
         if (dsSelect) {
             dsSelect.innerHTML = `<option value="all">All Datasets (${data.total_pool_cases.toLocaleString()})</option>`;
+            const validDatasets = new Set(['all']);
             data.datasets.forEach(d => {
+                validDatasets.add(d.name);
                 const opt = document.createElement('option');
                 opt.value = d.name;
                 opt.textContent = `${d.name} (${d.count.toLocaleString()})`;
                 dsSelect.appendChild(opt);
             });
-            if (state.testCases.dataset) dsSelect.value = state.testCases.dataset;
+            if (!validDatasets.has(state.testCases.dataset)) {
+                state.testCases.dataset = 'all';
+            }
+            dsSelect.value = state.testCases.dataset || 'all';
         }
 
         // Populate domains
         const domSelect = $('#tc-filter-domain');
         if (domSelect) {
             domSelect.innerHTML = '<option value="all">All Threat Domains</option>';
+            const validDomains = new Set(['all']);
             data.threat_domains.forEach(d => {
+                validDomains.add(d.name);
                 const opt = document.createElement('option');
                 opt.value = d.name;
                 opt.textContent = `${d.name} (${d.count.toLocaleString()})`;
                 domSelect.appendChild(opt);
             });
-            if (state.testCases.threat_domain) domSelect.value = state.testCases.threat_domain;
+            if (!validDomains.has(state.testCases.threat_domain)) {
+                state.testCases.threat_domain = 'all';
+            }
+            domSelect.value = state.testCases.threat_domain || 'all';
         }
 
         state.testCases.filtersLoaded = true;
@@ -1364,6 +1442,7 @@ async function loadTestCases(updateHash = true) {
         sort_by: tc.sortBy || 'id',
         sort_order: tc.sortOrder || 'asc',
     });
+    if (tc.pool) params.set('pool', tc.pool);
     if (tc.search && tc.search.trim()) params.set('search', tc.search.trim());
     if (tc.dataset !== 'all') params.set('dataset', tc.dataset);
     if (tc.threat_domain !== 'all') params.set('threat_domain', tc.threat_domain);
@@ -1745,7 +1824,8 @@ async function showTestCaseDetail(caseId, updateHash = true) {
         `;
 
         try {
-            const res = await fetch(`/api/test-cases/${encodeURIComponent(caseId)}`);
+            const poolQs = state.testCases.pool ? `?pool=${encodeURIComponent(state.testCases.pool)}` : '';
+            const res = await fetch(`/api/test-cases/${encodeURIComponent(caseId)}${poolQs}`);
             if (!res.ok) {
                 throw new Error(res.status === 404 ? `Test case "${caseId}" not found in benchmark pool.` : `Server error (${res.status})`);
             }
@@ -1761,7 +1841,7 @@ async function showTestCaseDetail(caseId, updateHash = true) {
                 <div style="padding: var(--space-8); text-align: center;">
                     <div style="font-size: 2.2rem; margin-bottom: var(--space-2);">⚠️</div>
                     <div style="color: var(--color-danger); font-weight: 600; margin-bottom: var(--space-2);">${escapeHtml(err.message)}</div>
-                    <div class="text-sm text-muted" style="margin-bottom: var(--space-4);">The requested test case ID does not exist in master_benchmark_v2.parquet.</div>
+                    <div class="text-sm text-muted" style="margin-bottom: var(--space-4);">The requested test case ID does not exist in the selected benchmark pool.</div>
                     <button class="btn btn-secondary btn-sm" onclick="closeCaseDetail()">Close Drawer</button>
                 </div>
             `;
@@ -1883,6 +1963,9 @@ function updateUrlHash(includeCaseId = true) {
     const params = new URLSearchParams();
     const tc = state.testCases;
 
+    if (tc.pool && tc.pool !== 'farad_decision_bench_v2') {
+        params.set('pool', tc.pool);
+    }
     if (tc.page && tc.page > 1) {
         params.set('page', tc.page);
     }
@@ -1953,6 +2036,8 @@ async function handleHashNavigation() {
         }
 
         if (targetPage === 'test-cases') {
+            state.testCases.pool = params.get('pool') || 'farad_decision_bench_v2';
+
             const pageNum = parseInt(params.get('page'), 10);
             state.testCases.page = (pageNum && pageNum > 0) ? pageNum : 1;
 
@@ -1971,8 +2056,10 @@ async function handleHashNavigation() {
 
             activatePageUI('test-cases');
 
-            if (!state.testCases.filtersLoaded) {
+            if (!state.testCases.filtersLoaded || state.testCases.loadedPool !== state.testCases.pool) {
                 await loadTestCaseFilters();
+            } else {
+                renderTestCasePoolBar();
             }
             if (!state.testCases.eventsBound) {
                 bindTestCaseEvents();

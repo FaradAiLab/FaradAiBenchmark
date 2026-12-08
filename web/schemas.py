@@ -229,9 +229,19 @@ class CategoryCountItem(BaseModel):
     count: int = Field(..., description="Total case count in category")
 
 
+class PoolOptionItem(BaseModel):
+    """Selectable benchmark dataset pool for Test Cases Explorer."""
+    id: str = Field(..., description="Canonical dataset pool identifier")
+    label: str = Field(..., description="Human-readable dataset label")
+    description: str = Field(..., description="Short dataset role summary")
+    count: int = Field(..., description="Total rows in the dataset")
+
+
 class TestCaseFiltersResponse(BaseModel):
     """Available filter dimensions and distributions for the test case pool."""
     total_pool_cases: int = Field(..., description="Total cases in the pool")
+    active_pool: str = Field(default="master_benchmark_v2", description="Currently active benchmark pool ID")
+    available_pools: List[PoolOptionItem] = Field(default_factory=list, description="Available benchmark dataset pools")
     datasets: List[CategoryCountItem]
     threat_domains: List[CategoryCountItem]
     analysis_tiers: List[CategoryCountItem]

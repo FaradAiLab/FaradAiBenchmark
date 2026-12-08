@@ -1460,6 +1460,82 @@ body::before {
     color: var(--text-primary);
 }
 
+/* ─── Dataset Pool Selector Bar ─────────────────────────────────────────── */
+.tc-pool-bar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.tc-pool-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 12px 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-glass);
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.2s, background 0.2s, box-shadow 0.2s, color 0.2s;
+}
+
+.tc-pool-btn:hover {
+    border-color: rgba(99, 102, 241, 0.45);
+    background: rgba(99, 102, 241, 0.08);
+    color: var(--text-primary);
+}
+
+.tc-pool-btn.active {
+    border-color: var(--accent-indigo);
+    background: rgba(99, 102, 241, 0.16);
+    box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.35);
+    color: var(--text-primary);
+}
+
+.tc-pool-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.tc-pool-label {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: inherit;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tc-pool-desc {
+    font-size: 0.74rem;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tc-pool-count {
+    font-family: var(--font-mono, monospace);
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.tc-pool-btn.active .tc-pool-count {
+    background: rgba(99, 102, 241, 0.25);
+    color: #c7d2fe;
+}
+
 .tc-filter-card {
     background: var(--bg-card);
     border: 1px solid var(--border-glass);

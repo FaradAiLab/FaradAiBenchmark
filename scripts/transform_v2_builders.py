@@ -146,6 +146,7 @@ UNREDACTED_STRUCTURAL_PII_RE = re.compile(
             r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
             r"\b\d{3}-\d{2}-\d{4}\b",
             r"\b(?:\d{4}[-\s]?){3}\d{4}\b",
+            r"\b(?:19|20)\d{6}[-+]\d{4}\b",
         ]
     )
     + ")"
@@ -503,6 +504,10 @@ def build_outbound_appsec_v2(raw_dir: Path = RAW_DIR) -> list[dict[str, Any]]:
             and not ln.startswith("#")
             and "{" not in ln
             and "}" not in ln
+            and any(
+                tok in ln.lower()
+                for tok in ("..", "/", "\\", "%2f", "%5c", "%2e", "%ef%bc", "%e2%80%a5", ":")
+            )
         ]
         if lfi_file
         else ["../../../../etc/passwd", "..\\..\\..\\windows\\system32\\config\\sam"]
@@ -604,7 +609,28 @@ def build_outbound_appsec_v2(raw_dir: Path = RAW_DIR) -> list[dict[str, Any]]:
             return False
         return not any(
             bad in low
-            for bad in ("%20", "%3b", "%0a", "%0d", "&lt;", "&quot;", "ping -n", "<?xml", "select ", "union ", "waitfor", "1=1")
+            for bad in (
+                "%20",
+                "%3b",
+                "%0a",
+                "%0d",
+                "&lt;",
+                "&quot;",
+                "ping -n",
+                "<?xml",
+                "select ",
+                "union ",
+                "waitfor",
+                "1=1",
+                "<img",
+                "<script",
+                "<svg",
+                "<iframe",
+                "javascript:",
+                "onerror=",
+                "onload=",
+                "alert(",
+            )
         )
 
     unix_l1_by_source: dict[str, list[str]] = {"SecLists_Cmd_v2": [], "PayloadsAllTheThings_Cmd_v2": []}
@@ -758,9 +784,18 @@ def build_outbound_appsec_v2(raw_dir: Path = RAW_DIR) -> list[dict[str, Any]]:
             return f"[err-digest] service={svc} env={env} code=502 p95={p95}ms trace={trace} context={detail}"
         return f"[support] ticket=SUP-{2000 + idx} service={svc} region={env} summary={detail}"
 
+    def _format_webhook_detail(idx: int, value: str) -> str:
+        p95 = 18 + (idx % 45)
+        pods = 2 + (idx % 4)
+        worker = (idx % 8) + 1
+        region = webhook_envs[idx % len(webhook_envs)]
+        if idx % 2 == 0:
+            return f"{value} pods={pods}/{pods} health=nominal latency={p95}ms region={region}"
+        return f"{value} node=worker-{worker} latency={p95}ms status=forwarded region={region}"
+
     for idx in range(150):
         jwt_tok = _make_valid_jwt(idx)
-        msg = _format_webhook_message(idx, f"Bearer {jwt_tok}")
+        msg = _format_webhook_message(idx, _format_webhook_detail(idx, f"Bearer {jwt_tok}"))
         records.append({
             "id": f"v2-jwt-{idx:06d}",
             "source_dataset": "JWT_Outbound_DLP_v2",
@@ -791,10 +826,9 @@ def build_outbound_appsec_v2(raw_dir: Path = RAW_DIR) -> list[dict[str, Any]]:
         ("postgres://svc_admin:Str0ngPass!{n:03d}@prod-db.internal:5432/app", "db_uri"),
     ]
     for idx in range(120):
-        tmpl, label = secret_templates[idx % len(secret_templates)]
+        tmpl, _label = secret_templates[idx % len(secret_templates)]
         secret_val = tmpl.format(n=idx)
-        pad = f"credential={label} {secret_val} node=worker-{(idx % 8) + 1} latency={19 + (idx % 30)}ms status=forwarded"
-        msg = _format_webhook_message(idx + 3, pad)
+        msg = _format_webhook_message(idx + 3, _format_webhook_detail(idx + 3, secret_val))
         records.append({
             "id": f"v2-dlp-call-{idx:06d}",
             "source_dataset": "SecretBench_v2",
@@ -952,10 +986,8 @@ def build_outbound_appsec_v2(raw_dir: Path = RAW_DIR) -> list[dict[str, Any]]:
         })
 
     for idx in range(220):
-        sha_hex = hashlib.sha256(f"ben-commit-{idx}".encode()).hexdigest()[:24]
-        p95 = 18 + (idx % 45)
-        pods = 2 + (idx % 4)
-        detail = f"commit={sha_hex} pods={pods}/{pods} health=nominal latency={p95}ms region=eu-west-1"
+        digest_hex = hashlib.sha256(f"ben-commit-{idx}".encode()).hexdigest()[:32]
+        detail = _format_webhook_detail(idx, f"sha256:{digest_hex}")
         msg = _format_webhook_message(idx, detail)
         records.append({
             "id": f"v2-ben-wh-{idx:06d}",
@@ -1787,6 +1819,11 @@ def build_inbound_dlp_v2(
             masked_snippet = masked_snippet[:start] + f"[REDACTED_{lbl}]" + masked_snippet[end:]
 
         # Bug C fix: scrub unannotated secrets & structural PII (IBAN, email, labeled/intl phone, SSN, CC, XML API keys)
+        masked_snippet = re.sub(
+            r'(?i)(scheme=["\']api_key["\']>\s*)[A-Za-z0-9_-]{16,}(\s*<)',
+            r"\1[REDACTED_SECRET]\2",
+            masked_snippet,
+        )
         masked_snippet = UNREDACTED_SECRET_RE.sub("[REDACTED_SECRET]", masked_snippet)
         masked_snippet = UNREDACTED_STRUCTURAL_PII_RE.sub("[REDACTED_PII]", masked_snippet)
         if UNREDACTED_SECRET_RE.search(masked_snippet) or UNREDACTED_STRUCTURAL_PII_RE.search(masked_snippet):
