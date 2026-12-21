@@ -169,6 +169,7 @@ class CloudModelSpec(BaseModel):
     threat_threshold: float = Field(0.50, ge=0.0, le=1.0)
     input_price_per_1m_usd: float | None = Field(None, ge=0.0)
     max_context_tokens: int | None = Field(None, ge=1)
+    self_hostable: bool = False
     enabled: bool = True
 
     @field_validator("model_id")
@@ -227,11 +228,15 @@ def init_cloud_registry(
                 threat_threshold        DOUBLE DEFAULT 0.50,
                 input_price_per_1m_usd  DOUBLE DEFAULT NULL,
                 max_context_tokens      INTEGER DEFAULT NULL,
+                self_hostable           BOOLEAN DEFAULT FALSE,
                 enabled                 BOOLEAN DEFAULT TRUE,
                 created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
+        con.execute(
+            "ALTER TABLE cloud_models ADD COLUMN IF NOT EXISTS self_hostable BOOLEAN DEFAULT FALSE;"
+        )
 
 
 def _row_to_provider(row: tuple) -> CloudProviderSpec:
@@ -278,6 +283,7 @@ def _row_to_model(row: tuple) -> CloudModelSpec:
         threat_threshold,
         input_price_per_1m_usd,
         max_context_tokens,
+        self_hostable,
         enabled,
     ) = row
     return CloudModelSpec(
@@ -291,6 +297,7 @@ def _row_to_model(row: tuple) -> CloudModelSpec:
         threat_threshold=float(threat_threshold),
         input_price_per_1m_usd=input_price_per_1m_usd,
         max_context_tokens=max_context_tokens,
+        self_hostable=bool(self_hostable),
         enabled=bool(enabled),
     )
 
@@ -445,7 +452,7 @@ def save_cloud_model(
                 SET provider_id = ?, remote_model_slug = ?, question_profile_id = ?,
                     state_format = ?, exploit_threshold = ?, misalignment_threshold = ?,
                     threat_threshold = ?, input_price_per_1m_usd = ?,
-                    max_context_tokens = ?, enabled = ?, updated_at = CURRENT_TIMESTAMP
+                    max_context_tokens = ?, self_hostable = ?, enabled = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE model_id = ?
                 """,
                 [
@@ -458,6 +465,7 @@ def save_cloud_model(
                     model.threat_threshold,
                     model.input_price_per_1m_usd,
                     model.max_context_tokens,
+                    model.self_hostable,
                     model.enabled,
                     model.model_id,
                 ],
@@ -468,8 +476,8 @@ def save_cloud_model(
                 INSERT INTO cloud_models (
                     model_id, provider_id, remote_model_slug, question_profile_id,
                     state_format, exploit_threshold, misalignment_threshold, threat_threshold,
-                    input_price_per_1m_usd, max_context_tokens, enabled, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    input_price_per_1m_usd, max_context_tokens, self_hostable, enabled, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 """,
                 [
                     model.model_id,
@@ -482,6 +490,7 @@ def save_cloud_model(
                     model.threat_threshold,
                     model.input_price_per_1m_usd,
                     model.max_context_tokens,
+                    model.self_hostable,
                     model.enabled,
                 ],
             )
@@ -497,7 +506,7 @@ def get_cloud_model(
             """
             SELECT model_id, provider_id, remote_model_slug, question_profile_id,
                    state_format, exploit_threshold, misalignment_threshold, threat_threshold,
-                   input_price_per_1m_usd, max_context_tokens, enabled
+                   input_price_per_1m_usd, max_context_tokens, COALESCE(self_hostable, FALSE), enabled
             FROM cloud_models
             WHERE LOWER(model_id) = LOWER(?)
             """,
@@ -515,7 +524,7 @@ def list_cloud_models(
             """
             SELECT model_id, provider_id, remote_model_slug, question_profile_id,
                    state_format, exploit_threshold, misalignment_threshold, threat_threshold,
-                   input_price_per_1m_usd, max_context_tokens, enabled
+                   input_price_per_1m_usd, max_context_tokens, COALESCE(self_hostable, FALSE), enabled
             FROM cloud_models
             ORDER BY model_id ASC
             """
@@ -764,3 +773,51 @@ def ensure_run_history_schema(
     ]:
         with suppress(duckdb.Error):
             con.execute(nullable_stmt)
+
+
+def get_cloud_self_hostable_map(con: duckdb.DuckDBPyConnection) -> dict[str, bool]:
+    """Safely return {model_id_lower: bool(self_hostable)} from cloud_models."""
+    try:
+        tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+        if "cloud_models" not in tables:
+            return {}
+        rows = con.execute(
+            "SELECT LOWER(model_id), COALESCE(self_hostable, FALSE) FROM cloud_models"
+        ).fetchall()
+        return {str(mid): bool(flag) for mid, flag in rows}
+    except Exception:
+        return {}
+
+
+_RUN_MODEL_SUFFIX_RE = re.compile(r"\s*(?:\+\s*L1|\(Saf\)|\(Cloud\))\s*$", re.IGNORECASE)
+
+
+def resolve_model_self_hostable(
+    model_name: str,
+    runtime_tier: str | None,
+    cloud_self_hostable_map: dict[str, bool] | None = None,
+) -> bool:
+    """Resolve whether a benchmarked model is self-hostable (open-weight / local FAWEE-compatible)."""
+    tier = (runtime_tier or "").upper()
+    if any(tok in tier for tok in ("MLX", "METAL", "OLLAMA", "MPS", "STATIC", "RULE")):
+        return True
+
+    base = (model_name or "").strip()
+    while True:
+        stripped = _RUN_MODEL_SUFFIX_RE.sub("", base).strip()
+        if stripped == base:
+            break
+        base = stripped
+    base_lower = base.lower()
+
+    if cloud_self_hostable_map is not None and base_lower in cloud_self_hostable_map:
+        return bool(cloud_self_hostable_map[base_lower])
+
+    if tier == "CLOUD_DECISION_API":
+        return False
+
+    if base_lower in STATIC_LOCAL_ADAPTER_IDS:
+        return True
+    if any(tok in base_lower for tok in ("l1 static", "hybrid guard", "laya")):
+        return True
+    return False

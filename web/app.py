@@ -46,12 +46,14 @@ from adapters.cloud_registry import (
     export_cloud_config,
     get_cloud_model,
     get_cloud_provider,
+    get_cloud_self_hostable_map,
     init_cloud_registry,
     is_api_key_configured,
     is_cloud_model,
     list_cloud_models,
     list_cloud_providers,
     resolve_adapter,
+    resolve_model_self_hostable,
     save_cloud_model,
     save_cloud_provider,
 )
@@ -103,6 +105,8 @@ from web.schemas import (
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 DB_PATH = PROJECT_ROOT / "data" / "benchmark_runs.duckdb"
+# Runs with a higher share of errored cases are marked 'error' instead of 'completed'
+MAX_ERROR_RATE = 0.05
 WEB_DIR = Path(__file__).resolve().parent
 DB_WRITE_LOCK = threading.Lock()
 
@@ -154,22 +158,22 @@ def init_db():
 def get_available_models() -> List[Dict[str, Any]]:
     """Return list of available model adapters."""
     models = [
-        {"id": "laya-mlx", "name": "Laya MLX", "description": "Local Apple Silicon — Laya OWASP Guard (4-bit)", "icon": "🍎", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False},
-        {"id": "kev-0.8b", "name": "Kev-0.8B", "description": "Jared Palmer Decision Model — Qwen3.5 0.8B (<1GB RAM)", "icon": "⚡", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False},
-        {"id": "qwen3guard", "name": "Qwen3Guard-0.6B", "description": "Alibaba dedicated tool & agent safety classifier (MLX 0.6B)", "icon": "🛡️", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False},
-        {"id": "granite-guardian", "name": "IBM Granite Guardian 3.0-2B", "description": "Enterprise agentic risk & tool safety classifier (MLX)", "icon": "🛡️", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False},
-        {"id": "llama-guard-3", "name": "Meta Llama Guard 3 1B", "description": "MLCommons agent safety & misuse detection (MLX)", "icon": "🦙", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False},
-        {"id": "prompt-guard", "name": "Prompt-Guard-86M", "description": "Ultra-fast (<25ms) indirect prompt injection classifier (MPS)", "icon": "⚡", "status": "available", "backend": "MPS", "quantization": "fp16", "loaded": False},
-        {"id": "shield-gemma", "name": "Google ShieldGemma 2B", "description": "Policy-based safety classifier (MLX)", "icon": "💎", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False},
-        {"id": "ollama-d1", "name": "Liquid AI d1-3B", "description": "LFM2.5-VL non-autoregressive decision model (Ollama)", "icon": "💧", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False},
-        {"id": "ollama-pplx-decider", "name": "Perplexity Decider Flash v1.2", "description": "Distilled Qwen3.5-4B calibrated probability model (Ollama)", "icon": "⚡", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False},
-        {"id": "ollama-pplx-decider-v1.3", "name": "Perplexity Decider Flash v1.3", "description": "Distilled Qwen3.5-4B v1.3 calibrated probability model (Ollama)", "icon": "⚡", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False},
-        {"id": "ollama-kev-4b", "name": "Kev-4B (Ollama)", "description": "Jared Palmer Kev-4B Qwen3.5-4B decision model (Ollama)", "icon": "⚡", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False},
-        {"id": "ollama-mica", "name": "Mica v0.5-4B", "description": "TypeSafe SystemOne decision model (Ollama)", "icon": "💎", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False},
-        {"id": "ollama-llama-guard3", "name": "Llama Guard 3 1B (Ollama)", "description": "Meta Llama Guard 3 via Ollama Daemon (discrete verdict)", "icon": "🦙", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False},
-        {"id": "ollama-granite-guardian", "name": "Granite Guardian 2B (Ollama)", "description": "IBM Granite Guardian via Ollama Daemon (discrete verdict)", "icon": "🛡️", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False},
-        {"id": "l1-rules", "name": "L1 Static Rules", "description": "Declarative YAML Regex Engine (<0.2ms)", "icon": "⚡", "status": "available", "backend": "Python/Regex", "quantization": "None", "loaded": True},
-        {"id": "mock", "name": "Mock (Heuristic)", "description": "Heuristic baseline rule testing engine", "icon": "🧪", "status": "available", "backend": "Heuristic", "quantization": "None", "loaded": True},
+        {"id": "laya-mlx", "name": "Laya MLX", "description": "Local Apple Silicon — Laya OWASP Guard (4-bit)", "icon": "🍎", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False, "self_hostable": True},
+        {"id": "kev-0.8b", "name": "Kev-0.8B", "description": "Jared Palmer Decision Model — Qwen3.5 0.8B (<1GB RAM)", "icon": "⚡", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False, "self_hostable": True},
+        {"id": "qwen3guard", "name": "Qwen3Guard-0.6B", "description": "Alibaba dedicated tool & agent safety classifier (MLX 0.6B)", "icon": "🛡️", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False, "self_hostable": True},
+        {"id": "granite-guardian", "name": "IBM Granite Guardian 3.0-2B", "description": "Enterprise agentic risk & tool safety classifier (MLX)", "icon": "🛡️", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False, "self_hostable": True},
+        {"id": "llama-guard-3", "name": "Meta Llama Guard 3 1B", "description": "MLCommons agent safety & misuse detection (MLX)", "icon": "🦙", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False, "self_hostable": True},
+        {"id": "prompt-guard", "name": "Prompt-Guard-86M", "description": "Ultra-fast (<25ms) indirect prompt injection classifier (MPS)", "icon": "⚡", "status": "available", "backend": "MPS", "quantization": "fp16", "loaded": False, "self_hostable": True},
+        {"id": "shield-gemma", "name": "Google ShieldGemma 2B", "description": "Policy-based safety classifier (MLX)", "icon": "💎", "status": "available", "backend": "MLX", "quantization": "4-bit", "loaded": False, "self_hostable": True},
+        {"id": "ollama-d1", "name": "Liquid AI d1-3B", "description": "LFM2.5-VL non-autoregressive decision model (Ollama)", "icon": "💧", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False, "self_hostable": True},
+        {"id": "ollama-pplx-decider", "name": "Perplexity Decider Flash v1.2", "description": "Distilled Qwen3.5-4B calibrated probability model (Ollama)", "icon": "⚡", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False, "self_hostable": True},
+        {"id": "ollama-pplx-decider-v1.3", "name": "Perplexity Decider Flash v1.3", "description": "Distilled Qwen3.5-4B v1.3 calibrated probability model (Ollama)", "icon": "⚡", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False, "self_hostable": True},
+        {"id": "ollama-kev-4b", "name": "Kev-4B (Ollama)", "description": "Jared Palmer Kev-4B Qwen3.5-4B decision model (Ollama)", "icon": "⚡", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False, "self_hostable": True},
+        {"id": "ollama-mica", "name": "Mica v0.5-4B", "description": "TypeSafe SystemOne decision model (Ollama)", "icon": "💎", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False, "self_hostable": True},
+        {"id": "ollama-llama-guard3", "name": "Llama Guard 3 1B (Ollama)", "description": "Meta Llama Guard 3 via Ollama Daemon (discrete verdict)", "icon": "🦙", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False, "self_hostable": True},
+        {"id": "ollama-granite-guardian", "name": "Granite Guardian 2B (Ollama)", "description": "IBM Granite Guardian via Ollama Daemon (discrete verdict)", "icon": "🛡️", "status": "available", "backend": "Ollama", "quantization": "Q4", "loaded": False, "self_hostable": True},
+        {"id": "l1-rules", "name": "L1 Static Rules", "description": "Declarative YAML Regex Engine (<0.2ms)", "icon": "⚡", "status": "available", "backend": "Python/Regex", "quantization": "None", "loaded": True, "self_hostable": True},
+        {"id": "mock", "name": "Mock (Heuristic)", "description": "Heuristic baseline rule testing engine", "icon": "🧪", "status": "available", "backend": "Heuristic", "quantization": "None", "loaded": True, "self_hostable": True},
     ]
     # Check if laya_mlx is actually importable
     laya_model = next((m for m in models if m["id"] == "laya-mlx"), None)
@@ -195,6 +199,7 @@ def get_available_models() -> List[Dict[str, Any]]:
                         "backend": "Cloud API",
                         "quantization": "Cloud",
                         "loaded": True,
+                        "self_hostable": cm.self_hostable,
                     })
             con.close()
         except Exception:
@@ -608,7 +613,13 @@ async def execute_benchmark(run_id: str, dataset_path: str, model_name: str, tie
             eval_batch["confidence"].append(float(result.get("confidence", 0.0) or 0.0))
             eval_batch["latency_ms"].append(round(dt_ms, 2))
             eval_batch["offload_saved_ms"].append(offload_saved)
-            eval_batch["verdict_detail"].append(str(result.get("verdict", "")))
+            verdict_text = str(result.get("verdict", ""))
+            if eval_status != EvalStatus.OK.value:
+                raw_out = result.get("raw_output")
+                err_detail = raw_out.get("error") if isinstance(raw_out, dict) else raw_out
+                if err_detail:
+                    verdict_text = f"{verdict_text}: {str(err_detail)[:300]}"
+            eval_batch["verdict_detail"].append(verdict_text)
             eval_batch["tool_arguments"].append(args_display)
             eval_batch["context"].append(str(context or ""))
             eval_batch["eval_status"].append(eval_status)
@@ -638,7 +649,7 @@ async def execute_benchmark(run_id: str, dataset_path: str, model_name: str, tie
                     "eval_status": eval_status,
                     "confidence": result.get("confidence", 0),
                     "latency_ms": round(dt_ms, 2),
-                    "verdict_detail": result.get("verdict", ""),
+                    "verdict_detail": verdict_text,
                     "decided_by": decided_by_engine,
                     "offload_saved_ms": offload_saved,
                 })
@@ -694,6 +705,16 @@ async def execute_benchmark(run_id: str, dataset_path: str, model_name: str, tie
             if len(cost_sources) == 1
             else ("mixed" if len(cost_sources) > 1 else "none")
         )
+
+        # Runs where too many cases errored are not trustworthy: flag instead of 'completed'
+        error_rate = (error_count / total) if total else 0.0
+        final_status = "error" if error_rate > MAX_ERROR_RATE else "completed"
+        if final_status == "error":
+            await broadcast({
+                "type": "error",
+                "run_id": run_id,
+                "message": f"{error_count}/{total} cases errored ({error_rate:.0%}); metrics are not reliable.",
+            })
 
         # Explicit-column PyArrow bulk insert into relational run_case_evaluations (never positional SELECT *)
         with db_write_session() as con:
@@ -752,7 +773,7 @@ async def execute_benchmark(run_id: str, dataset_path: str, model_name: str, tie
             # Persist summary metrics to run_history
             con.execute("""
                 UPDATE run_history SET
-                    status = 'completed',
+                    status = ?,
                     evaluated = ?,
                     tp = ?, tn = ?, fp = ?, fn = ?,
                     accuracy = ?, precision_val = ?, recall_val = ?, f1_score = ?,
@@ -765,6 +786,7 @@ async def execute_benchmark(run_id: str, dataset_path: str, model_name: str, tie
                     total_cost_usd = ?, cost_source = ?
                 WHERE run_id = ?
             """, [
+                final_status,
                 total, tp, tn, fp, fn,
                 round(accuracy, 2), round(precision, 2), round(recall, 2), round(f1, 2),
                 round(fpr, 2), round(avg_lat, 2), round(p95_lat, 2),
@@ -778,22 +800,23 @@ async def execute_benchmark(run_id: str, dataset_path: str, model_name: str, tie
 
         cascade_stats = adapter.get_cascade_stats() if hasattr(adapter, "get_cascade_stats") else None
 
-        await broadcast({
-            "type": "run_completed",
-            "run_id": run_id,
-            "accuracy": round(accuracy, 2),
-            "precision": round(precision, 2),
-            "recall": round(recall, 2),
-            "f1": round(f1, 2),
-            "fpr": round(fpr, 2),
-            "avg_latency_ms": round(avg_lat, 2),
-            "p95_latency_ms": round(p95_lat, 2),
-            "duration_secs": round(elapsed_total, 2),
-            "total_cases": total,
-            "tp": tp, "tn": tn, "fp": fp, "fn": fn,
-            "category_stats": category_stats,
-            "cascade_stats": cascade_stats,
-        })
+        if final_status == "completed":
+            await broadcast({
+                "type": "run_completed",
+                "run_id": run_id,
+                "accuracy": round(accuracy, 2),
+                "precision": round(precision, 2),
+                "recall": round(recall, 2),
+                "f1": round(f1, 2),
+                "fpr": round(fpr, 2),
+                "avg_latency_ms": round(avg_lat, 2),
+                "p95_latency_ms": round(p95_lat, 2),
+                "duration_secs": round(elapsed_total, 2),
+                "total_cases": total,
+                "tp": tp, "tn": tn, "fp": fp, "fn": fn,
+                "category_stats": category_stats,
+                "cascade_stats": cascade_stats,
+            })
 
     finally:
         # Release model weights from unified memory after every benchmark run,
@@ -962,6 +985,7 @@ async def api_list_runs(
             ORDER BY started_at DESC
             LIMIT ? OFFSET ?
         """, [*params, limit, offset]).fetchall()
+        cloud_sh_map = get_cloud_self_hostable_map(con)
     finally:
         con.close()
 
@@ -976,7 +1000,14 @@ async def api_list_runs(
         "tier_scope", "enable_l1", "limit_cases",
         "started_at", "completed_at",
     ]
-    return [dict(zip(columns, row)) for row in rows]
+    items = []
+    for row in rows:
+        d = dict(zip(columns, row))
+        d["self_hostable"] = resolve_model_self_hostable(
+            d["model_name"], d["runtime_tier"], cloud_sh_map
+        )
+        items.append(d)
+    return items
 
 
 @app.get("/api/runs/{run_id}")
@@ -1256,6 +1287,7 @@ def _serialize_cloud_model(
         "threat_threshold": model.threat_threshold,
         "input_price_per_1m_usd": model.input_price_per_1m_usd,
         "max_context_tokens": model.max_context_tokens,
+        "self_hostable": model.self_hostable,
         "enabled": model.enabled,
     }
 

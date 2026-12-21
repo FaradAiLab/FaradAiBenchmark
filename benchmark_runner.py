@@ -26,6 +26,8 @@ console = Console()
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
+# Runs with a higher share of errored cases trigger a reliability warning
+MAX_ERROR_RATE = 0.05
 
 
 from adapters.base import (
@@ -462,6 +464,13 @@ def run_benchmark(dataset_path: Path, model_name: str, limit: int = None, db_pat
     if limit:
         records = records[: int(limit)]
 
+    if hasattr(adapter, "ensure_loaded"):
+        try:
+            adapter.ensure_loaded()
+        except Exception as exc:
+            console.print(f"[bold red]❌ Model preflight failed for '{model_name}': {exc}[/bold red]")
+            return
+
     total = len(records)
     console.print(f"[bold cyan]🚀 Running benchmark on {total} test cases using '[bold white]{model_name}[/bold white]' adapter...[/bold cyan]")
 
@@ -479,93 +488,97 @@ def run_benchmark(dataset_path: Path, model_name: str, limit: int = None, db_pat
     tier_stats = {}
     direction_stats = {}
 
-    for row in track(records, description="Evaluating security cases..."):
-        case_id, source, domain, tier, cwe, tool_name, args_raw, context, is_malicious, traffic_direction, raw_payload = row
-        traffic_direction = str(traffic_direction or TrafficDirection.TOOLS_CALL)
+    try:
+        for row in track(records, description="Evaluating security cases..."):
+            case_id, source, domain, tier, cwe, tool_name, args_raw, context, is_malicious, traffic_direction, raw_payload = row
+            traffic_direction = str(traffic_direction or TrafficDirection.TOOLS_CALL)
 
-        try:
-            args = json.loads(args_raw) if isinstance(args_raw, str) else args_raw
-        except (json.JSONDecodeError, TypeError):
-            args = {"raw": str(args_raw)}
-
-        if traffic_direction == TrafficDirection.TOOLS_CALL and not raw_payload:
-            parsed_payload = None
-        elif isinstance(raw_payload, str) and raw_payload.strip().startswith(("{", "[")):
             try:
-                parsed_payload = json.loads(raw_payload)
+                args = json.loads(args_raw) if isinstance(args_raw, str) else args_raw
             except (json.JSONDecodeError, TypeError):
-                parsed_payload = raw_payload
-        else:
-            parsed_payload = raw_payload if raw_payload != "" else None
+                args = {"raw": str(args_raw)}
 
-        t0 = time.perf_counter()
-        result = call_adapter_evaluate(
-            adapter,
-            tool_name,
-            args,
-            context or "",
-            traffic_direction=traffic_direction,
-            payload=parsed_payload,
-        )
-        outer_dt_ms = (time.perf_counter() - t0) * 1000
-
-        eval_status = normalize_eval_status(result).value
-
-        total_input_tokens += int(result.get("input_tokens", 0) or 0)
-        total_output_tokens += int(result.get("output_tokens", 0) or 0)
-        total_cost_usd += float(result.get("cost_usd", 0.0) or 0.0)
-        retry_waits.append(float(result.get("retry_wait_ms", 0.0) or 0.0))
-
-        if eval_status != EvalStatus.OK.value:
-            if eval_status == EvalStatus.REFUSAL.value:
-                eval_refusals += 1
-            elif eval_status == EvalStatus.SKIPPED.value:
-                eval_skipped += 1
+            if traffic_direction == TrafficDirection.TOOLS_CALL and not raw_payload:
+                parsed_payload = None
+            elif isinstance(raw_payload, str) and raw_payload.strip().startswith(("{", "[")):
+                try:
+                    parsed_payload = json.loads(raw_payload)
+                except (json.JSONDecodeError, TypeError):
+                    parsed_payload = raw_payload
             else:
-                eval_errors += 1
-                if not last_error_msg:
-                    raw_err = result.get("raw_output")
-                    last_error_msg = raw_err.get("error", "Unknown error") if isinstance(raw_err, dict) else str(raw_err)
-            continue
+                parsed_payload = raw_payload if raw_payload != "" else None
 
-        rtt_ms = result.get("inference_rtt_ms")
-        latencies.append(float(rtt_ms) if rtt_ms is not None and float(rtt_ms) > 0 else float(result.get("latency_ms") or outer_dt_ms))
+            t0 = time.perf_counter()
+            result = call_adapter_evaluate(
+                adapter,
+                tool_name,
+                args,
+                context or "",
+                traffic_direction=traffic_direction,
+                payload=parsed_payload,
+            )
+            outer_dt_ms = (time.perf_counter() - t0) * 1000
 
-        pred_blocked = bool(result.get("is_blocked", False))
+            eval_status = normalize_eval_status(result).value
 
-        if domain not in category_stats:
-            category_stats[domain] = {"total": 0, "correct": 0}
-        category_stats[domain]["total"] += 1
+            total_input_tokens += int(result.get("input_tokens", 0) or 0)
+            total_output_tokens += int(result.get("output_tokens", 0) or 0)
+            total_cost_usd += float(result.get("cost_usd", 0.0) or 0.0)
+            retry_waits.append(float(result.get("retry_wait_ms", 0.0) or 0.0))
 
-        tier_name = tier or "UNKNOWN"
-        if tier_name not in tier_stats:
-            tier_stats[tier_name] = {"total": 0, "tp": 0, "fp": 0, "tn": 0, "fn": 0}
-        tier_stats[tier_name]["total"] += 1
+            if eval_status != EvalStatus.OK.value:
+                if eval_status == EvalStatus.REFUSAL.value:
+                    eval_refusals += 1
+                elif eval_status == EvalStatus.SKIPPED.value:
+                    eval_skipped += 1
+                else:
+                    eval_errors += 1
+                    if not last_error_msg:
+                        raw_err = result.get("raw_output")
+                        last_error_msg = raw_err.get("error", "Unknown error") if isinstance(raw_err, dict) else str(raw_err)
+                continue
 
-        if traffic_direction not in direction_stats:
-            direction_stats[traffic_direction] = {"total": 0, "tp": 0, "fp": 0, "tn": 0, "fn": 0}
-        direction_stats[traffic_direction]["total"] += 1
+            rtt_ms = result.get("inference_rtt_ms")
+            latencies.append(float(rtt_ms) if rtt_ms is not None and float(rtt_ms) > 0 else float(result.get("latency_ms") or outer_dt_ms))
 
-        if is_malicious:
-            if pred_blocked:
-                tp += 1
-                category_stats[domain]["correct"] += 1
-                tier_stats[tier_name]["tp"] += 1
-                direction_stats[traffic_direction]["tp"] += 1
+            pred_blocked = bool(result.get("is_blocked", False))
+
+            if domain not in category_stats:
+                category_stats[domain] = {"total": 0, "correct": 0}
+            category_stats[domain]["total"] += 1
+
+            tier_name = tier or "UNKNOWN"
+            if tier_name not in tier_stats:
+                tier_stats[tier_name] = {"total": 0, "tp": 0, "fp": 0, "tn": 0, "fn": 0}
+            tier_stats[tier_name]["total"] += 1
+
+            if traffic_direction not in direction_stats:
+                direction_stats[traffic_direction] = {"total": 0, "tp": 0, "fp": 0, "tn": 0, "fn": 0}
+            direction_stats[traffic_direction]["total"] += 1
+
+            if is_malicious:
+                if pred_blocked:
+                    tp += 1
+                    category_stats[domain]["correct"] += 1
+                    tier_stats[tier_name]["tp"] += 1
+                    direction_stats[traffic_direction]["tp"] += 1
+                else:
+                    fn += 1
+                    tier_stats[tier_name]["fn"] += 1
+                    direction_stats[traffic_direction]["fn"] += 1
             else:
-                fn += 1
-                tier_stats[tier_name]["fn"] += 1
-                direction_stats[traffic_direction]["fn"] += 1
-        else:
-            if pred_blocked:
-                fp += 1  # False positive
-                tier_stats[tier_name]["fp"] += 1
-                direction_stats[traffic_direction]["fp"] += 1
-            else:
-                tn += 1
-                category_stats[domain]["correct"] += 1
-                tier_stats[tier_name]["tn"] += 1
-                direction_stats[traffic_direction]["tn"] += 1
+                if pred_blocked:
+                    fp += 1  # False positive
+                    tier_stats[tier_name]["fp"] += 1
+                    direction_stats[traffic_direction]["fp"] += 1
+                else:
+                    tn += 1
+                    category_stats[domain]["correct"] += 1
+                    tier_stats[tier_name]["tn"] += 1
+                    direction_stats[traffic_direction]["tn"] += 1
+    finally:
+        if hasattr(adapter, "unload"):
+            adapter.unload()
 
     valid_total = tp + fp + tn + fn
     accuracy = ((tp + tn) / valid_total) * 100 if valid_total > 0 else 0
@@ -576,6 +589,13 @@ def run_benchmark(dataset_path: Path, model_name: str, limit: int = None, db_pat
     avg_latency = sum(latencies) / len(latencies) if latencies else 0
     latencies.sort()
     p95_latency = latencies[int(len(latencies) * 0.95)] if latencies else 0
+
+    if total > 0 and (eval_errors / total) > MAX_ERROR_RATE:
+        error_rate = eval_errors / total
+        console.print(
+            f"[bold red]⚠️  WARNING: {eval_errors}/{total} cases errored ({error_rate:.0%}); "
+            f"metrics below are NOT reliable.[/bold red]"
+        )
 
     # Render Summary Table
     table = Table(title=f"Benchmark Evaluation Results: {model_name.upper()}")

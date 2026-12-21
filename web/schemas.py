@@ -41,6 +41,7 @@ class ModelItem(BaseModel):
     status: str = Field("available", description="Model availability status")
     quantization: str = Field("4-bit", description="Quantization profile (4-bit, fp16)")
     loaded: bool = Field(False, description="Whether weights are currently resident in memory")
+    self_hostable: bool = Field(False, description="Whether the model is open-weight / self-hostable locally for FAWEE central deployment")
 
 
 # ─── Experiment Templates & Matrix Studio ─────────────────────────────────────
@@ -116,6 +117,7 @@ class RunSummary(BaseModel):
     model_name: str = Field(..., description="Evaluated model adapter and configuration")
     status: str = Field(..., description="Execution status: pending | running | completed | budget_stopped | error")
     runtime_tier: Optional[str] = Field(None, description="Execution runtime tier badge")
+    self_hostable: bool = Field(False, description="Whether the model is open-weight / self-hostable locally for FAWEE central deployment")
     experiment_id: Optional[str] = Field(None, description="Linked experiment template ID")
     total_cases: int = Field(0, description="Total planned test cases")
     accuracy: float = Field(0.0, description="Overall accuracy percentage (%)")
@@ -329,6 +331,7 @@ class CloudModelUpsertRequest(BaseModel):
     threat_threshold: float = Field(0.50, ge=0.0, le=1.0)
     input_price_per_1m_usd: Optional[float] = Field(None, ge=0.0)
     max_context_tokens: Optional[int] = Field(None, ge=1)
+    self_hostable: bool = False
     enabled: bool = True
 
 
@@ -348,6 +351,7 @@ class CloudModelItem(BaseModel):
     threat_threshold: float = 0.50
     input_price_per_1m_usd: Optional[float] = None
     max_context_tokens: Optional[int] = None
+    self_hostable: bool = False
     enabled: bool = True
 
 

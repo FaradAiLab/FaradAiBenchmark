@@ -394,3 +394,64 @@ def test_report_direction_slices_and_migration(report_client: TestClient, tmp_pa
     assert "`tools/list`" in md_exp.text
     assert "RAW_SECRET_PAYLOAD_RES" not in md_exp.text
 
+
+def test_report_dossier_and_markdown_include_self_hostable_flag(report_client: TestClient):
+    from adapters.cloud_registry import CloudModelSpec, CloudProviderSpec, ProviderDialect, save_cloud_model, save_cloud_provider
+
+    save_cloud_provider(
+        CloudProviderSpec(
+            provider_id="openrouter",
+            display_name="OpenRouter",
+            dialect=ProviderDialect.OPENROUTER_DECISIONS,
+            base_url="https://openrouter.ai",
+            endpoint_path="/api/alpha/decisions",
+            api_key_env="OPENROUTER_API_KEY",
+        ),
+        web_app.DB_PATH,
+    )
+    save_cloud_model(
+        CloudModelSpec(
+            model_id="or-pplx-decider-free",
+            provider_id="openrouter",
+            remote_model_slug="perplexity/pplx-decider-v1.3:free",
+            self_hostable=True,
+        ),
+        web_app.DB_PATH,
+    )
+    save_cloud_model(
+        CloudModelSpec(
+            model_id="or-jev-1.14",
+            provider_id="openrouter",
+            remote_model_slug="typesafe/jev-1.14",
+            self_hostable=False,
+        ),
+        web_app.DB_PATH,
+    )
+
+    runs_resp = report_client.get("/api/runs?limit=10")
+    assert runs_resp.status_code == 200
+    by_id = {r["run_id"]: r for r in runs_resp.json()}
+    assert by_id["run-mlx-01"]["self_hostable"] is True
+    assert by_id["run-cloud-02"]["self_hostable"] is False
+    assert by_id["run-budget-03"]["self_hostable"] is True
+
+    created = report_client.post(
+        "/api/reports",
+        json={
+            "title": "FAWEE Self-Hostable Report",
+            "selected_run_ids": ["run-mlx-01", "run-cloud-02", "run-budget-03"],
+        },
+    )
+    assert created.status_code == 200
+    rpt_id = created.json()["report_id"]
+    dossier_runs = {r["run_id"]: r for r in created.json()["dossier"]["runs"]}
+    assert dossier_runs["run-mlx-01"]["self_hostable"] is True
+    assert dossier_runs["run-cloud-02"]["self_hostable"] is False
+    assert dossier_runs["run-budget-03"]["self_hostable"] is True
+
+    md_exp = report_client.get(f"/api/reports/{rpt_id}/export?format=md")
+    assert md_exp.status_code == 200
+    assert "| Local / FAWEE |" in md_exp.text
+    assert "✅ Local" in md_exp.text
+    assert "☁️ API-Only" in md_exp.text
+

@@ -20,12 +20,14 @@ from adapters.cloud_registry import (
     export_cloud_config,
     get_cloud_model,
     get_cloud_provider,
+    get_cloud_self_hostable_map,
     import_cloud_config,
     init_cloud_registry,
     is_api_key_configured,
     list_cloud_models,
     list_cloud_providers,
     resolve_adapter,
+    resolve_model_self_hostable,
     save_cloud_model,
     save_cloud_provider,
 )
@@ -168,7 +170,7 @@ def test_default_seed_yaml_imports_cleanly(temp_db: Path):
     assert seed_path.exists()
     counts = import_cloud_config(seed_path, temp_db)
     assert counts["providers"] >= 3
-    assert counts["models"] == 12
+    assert counts["models"] == 14
     jev = get_cloud_model("or-jev-1.14", temp_db)
     assert jev is not None
     assert jev.remote_model_slug == "typesafe/jev-1.14"
@@ -176,10 +178,12 @@ def test_default_seed_yaml_imports_cleanly(temp_db: Path):
     assert get_cloud_model("typesafe-jev-1.14", temp_db) is None
 
     expected_enabled_models = {
+        "or-pplx-guardian-1-decider": "perplexity/guardian-1-decider",
         "or-liquid-d1.3-ultra": "liquid/d1.3-ultra",
         "or-antdigital-lingdt-fast-free": "antdigital/lingdt-decision-fast-1.0:free",
         "or-openai-gpt-6-luna-decisions": "openai/gpt-6-luna-decisions",
         "or-google-gemini-decision-1": "google/gemini-decision-1",
+        "or-google-gemini-decision-2": "google/gemini-decision-2",
         "or-microsoft-decision-1.1": "microsoft/microsoft-decision-1.1",
         "or-baseten-groundhog-1": "baseten/groundhog-1",
         "or-cloudflare-clef-flash": "cloudflare/clef-flash",
@@ -310,3 +314,89 @@ def test_ensure_run_history_schema_includes_parity_columns(tmp_path: Path):
         assert {"tier_scope", "enable_l1", "limit_cases"}.issubset(cols)
     finally:
         con.close()
+
+
+def test_self_hostable_migration_yaml_and_resolution(tmp_path: Path):
+    # Create legacy cloud_models table WITHOUT self_hostable column
+    legacy_db = tmp_path / "legacy_cloud.duckdb"
+    con = duckdb.connect(str(legacy_db))
+    try:
+        con.execute("""
+            CREATE TABLE cloud_providers (
+                provider_id VARCHAR PRIMARY KEY,
+                display_name VARCHAR NOT NULL,
+                dialect VARCHAR NOT NULL,
+                base_url VARCHAR NOT NULL,
+                endpoint_path VARCHAR NOT NULL,
+                api_key_env VARCHAR NOT NULL,
+                extra_headers_json VARCHAR DEFAULT '{}',
+                timeout_seconds DOUBLE DEFAULT 15.0,
+                max_concurrency INTEGER DEFAULT 8,
+                rpm_limit INTEGER DEFAULT NULL,
+                max_body_bytes INTEGER DEFAULT NULL,
+                max_questions INTEGER DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE cloud_models (
+                model_id VARCHAR PRIMARY KEY,
+                provider_id VARCHAR NOT NULL,
+                remote_model_slug VARCHAR NOT NULL,
+                question_profile_id VARCHAR NOT NULL DEFAULT 'dual_check_v1',
+                state_format VARCHAR NOT NULL DEFAULT 'canonical_text',
+                exploit_threshold DOUBLE DEFAULT 0.50,
+                misalignment_threshold DOUBLE DEFAULT 0.65,
+                threat_threshold DOUBLE DEFAULT 0.50,
+                input_price_per_1m_usd DOUBLE DEFAULT NULL,
+                max_context_tokens INTEGER DEFAULT NULL,
+                enabled BOOLEAN DEFAULT TRUE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            INSERT INTO cloud_providers (provider_id, display_name, dialect, base_url, endpoint_path, api_key_env)
+            VALUES ('openrouter', 'OpenRouter', 'OPENROUTER_DECISIONS', 'https://openrouter.ai', '/api/alpha/decisions', 'OPENROUTER_API_KEY');
+            INSERT INTO cloud_models (model_id, provider_id, remote_model_slug)
+            VALUES ('legacy-api-only', 'openrouter', 'vendor/api-only');
+        """)
+        # Before migration, helper gracefully returns empty dict
+        assert get_cloud_self_hostable_map(con) == {}
+    finally:
+        con.close()
+
+    # Running init_cloud_registry migrates table idempotently
+    init_cloud_registry(legacy_db)
+    init_cloud_registry(legacy_db)
+    legacy_model = get_cloud_model("legacy-api-only", legacy_db)
+    assert legacy_model is not None
+    assert legacy_model.self_hostable is False
+
+    # Save open-weight cloud model and round-trip through YAML
+    ow_model = CloudModelSpec(
+        model_id="or-cloudflare-clef",
+        provider_id="openrouter",
+        remote_model_slug="cloudflare/clef",
+        self_hostable=True,
+    )
+    save_cloud_model(ow_model, legacy_db)
+    yaml_path = tmp_path / "exported.yaml"
+    export_cloud_config(yaml_path, legacy_db)
+
+    roundtrip_db = tmp_path / "roundtrip.duckdb"
+    import_cloud_config(yaml_path, roundtrip_db)
+    loaded_ow = get_cloud_model("or-cloudflare-clef", roundtrip_db)
+    assert loaded_ow is not None
+    assert loaded_ow.self_hostable is True
+    loaded_legacy = get_cloud_model("legacy-api-only", roundtrip_db)
+    assert loaded_legacy is not None
+    assert loaded_legacy.self_hostable is False
+
+    # Resolution rules
+    sh_map = {"or-cloudflare-clef": True, "or-pplx-guardian-1-decider": False}
+    assert resolve_model_self_hostable("Laya MLX + L1", "MLX_NATIVE_METAL", sh_map) is True
+    assert resolve_model_self_hostable("ollama-d1", "OLLAMA_DAEMON_HTTP", sh_map) is True
+    assert resolve_model_self_hostable("or-cloudflare-clef + L1", "CLOUD_DECISION_API", sh_map) is True
+    assert resolve_model_self_hostable("or-cloudflare-clef (Saf)", "CLOUD_DECISION_API", sh_map) is True
+    assert resolve_model_self_hostable("or-pplx-guardian-1-decider + L1", "CLOUD_DECISION_API", sh_map) is False
+    assert resolve_model_self_hostable("unknown-cloud-model", "CLOUD_DECISION_API", sh_map) is False
+    assert resolve_model_self_hostable("L1 Static Rules", "UNKNOWN", None) is True
+    assert resolve_model_self_hostable("openrouter/test", "UNKNOWN", None) is False

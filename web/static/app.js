@@ -573,7 +573,7 @@ function renderRunsTable() {
             <tr onclick="viewRunDetail('${r.run_id}')">
                 <td><span class="mono text-sm">${escapeHtml(r.run_id)}</span></td>
                 <td>${escapeHtml(r.dataset_name)}</td>
-                <td>${escapeHtml(r.model_name)}</td>
+                <td>${escapeHtml(r.model_name)}${getSelfHostableBadge(Boolean(r.self_hostable))}</td>
                 <td class="mono">${r.total_cases || '—'}</td>
                 <td class="mono ${getMetricClass(r.accuracy)}">${r.accuracy ? r.accuracy + '%' : '—'}</td>
                 <td class="mono ${getMetricClass(r.f1)}">${r.f1 ? r.f1 + '%' : '—'}</td>
@@ -2254,6 +2254,13 @@ function getRuntimeTierBadge(tier) {
     return `<span class="badge badge-pending">[${escapeHtml(tier || 'Unknown')}]</span>`;
 }
 
+function getSelfHostableBadge(selfHostable) {
+    if (selfHostable) {
+        return '<span class="badge" title="Open-weight / FAWEE merkezi sunucuda local çalıştırılabilir" style="background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); margin-left: 6px;">🏠 Localde Çalıştırılabilir</span>';
+    }
+    return '<span class="badge" title="Yalnızca harici Cloud API üzerinden erişilebilir" style="background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.25); margin-left: 6px;">☁️ API-Only</span>';
+}
+
 // ─── Models & Adapters Dashboard (ADR 0012) ─────────────────────────────────
 
 async function loadModelsPage() {
@@ -2301,7 +2308,10 @@ function renderCloudModelsTable() {
 
         return `
             <tr>
-                <td class="mono font-semibold">${escapeHtml(m.model_id)}</td>
+                <td class="mono font-semibold">
+                    <div>${escapeHtml(m.model_id)}</div>
+                    <div style="margin-top: 4px;">${getSelfHostableBadge(Boolean(m.self_hostable))}</div>
+                </td>
                 <td>
                     <div>${escapeHtml(m.provider_display_name || m.provider_id)}</div>
                     <div class="text-xs text-muted mono">${escapeHtml(m.dialect)}</div>
@@ -2480,6 +2490,7 @@ function openCloudModelModal(modelId = null) {
     $('#cmodel-ctx').value = existing && existing.max_context_tokens != null ? existing.max_context_tokens : '';
     $('#cmodel-state-format').value = existing ? existing.state_format : 'canonical_text';
     $('#cmodel-enabled').checked = existing ? Boolean(existing.enabled) : true;
+    $('#cmodel-self-hostable').checked = existing ? Boolean(existing.self_hostable) : false;
     modal.classList.add('open');
 }
 
@@ -2501,6 +2512,7 @@ async function submitCloudModelForm() {
         input_price_per_1m_usd: $('#cmodel-price').value !== '' ? parseFloat($('#cmodel-price').value) : null,
         max_context_tokens: $('#cmodel-ctx').value !== '' ? parseInt($('#cmodel-ctx').value, 10) : null,
         state_format: $('#cmodel-state-format').value,
+        self_hostable: $('#cmodel-self-hostable').checked,
         enabled: $('#cmodel-enabled').checked,
     };
 
@@ -2537,6 +2549,7 @@ async function toggleCloudModelEnabled(modelId) {
         threat_threshold: m.threat_threshold,
         input_price_per_1m_usd: m.input_price_per_1m_usd,
         max_context_tokens: m.max_context_tokens,
+        self_hostable: Boolean(m.self_hostable),
         enabled: !m.enabled,
     };
     try {
@@ -2616,7 +2629,7 @@ function renderHistoryTable() {
                     </td>
                     <td><span class="mono text-sm">${escapeHtml(r.run_id)}</span></td>
                     <td>${escapeHtml(r.dataset_name)}</td>
-                    <td>${escapeHtml(r.model_name)}</td>
+                    <td>${escapeHtml(r.model_name)}${getSelfHostableBadge(Boolean(r.self_hostable))}</td>
                     <td class="mono">${r.total_cases || '—'}</td>
                     <td class="mono ${getMetricClass(r.accuracy)}">${r.accuracy ? r.accuracy + '%' : '—'}</td>
                     <td class="mono ${getMetricClass(r.f1)}">${r.f1 ? r.f1 + '%' : '—'}</td>
@@ -2929,7 +2942,7 @@ function renderActiveReport() {
             tbody.innerHTML = runs.map(run => `
                 <tr>
                     <td class="mono text-xs">${escapeHtml(run.run_id)}</td>
-                    <td class="font-semibold">${escapeHtml(run.model_name)}</td>
+                    <td class="font-semibold">${escapeHtml(run.model_name)}${getSelfHostableBadge(Boolean(run.self_hostable))}</td>
                     <td>${getRuntimeTierBadge(run.runtime_tier)}</td>
                     <td class="text-xs">${escapeHtml(run.dataset_base || run.dataset_name)}</td>
                     <td class="mono">${run.accuracy.toFixed(2)}%</td>

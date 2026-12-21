@@ -160,3 +160,52 @@ def test_cloud_model_rejects_local_adapter_collision_and_bad_headers(api_client:
         },
     )
     assert bad_prov.status_code == 422
+
+
+def test_cloud_model_self_hostable_flag_in_api_and_models(api_client: TestClient):
+    api_client.post(
+        "/api/cloud-providers",
+        json={
+            "provider_id": "openrouter",
+            "display_name": "OpenRouter",
+            "dialect": "OPENROUTER_DECISIONS",
+            "base_url": "https://openrouter.ai",
+            "endpoint_path": "/api/alpha/decisions",
+            "api_key_env": "OPENROUTER_API_KEY",
+        },
+    )
+    created = api_client.post(
+        "/api/cloud-models",
+        json={
+            "model_id": "or-cloudflare-clef-test",
+            "provider_id": "openrouter",
+            "remote_model_slug": "cloudflare/clef",
+            "self_hostable": True,
+            "enabled": True,
+        },
+    )
+    assert created.status_code == 200
+    assert created.json()["self_hostable"] is True
+
+    cloud_list = api_client.get("/api/cloud-models").json()
+    match_cloud = next(m for m in cloud_list if m["model_id"] == "or-cloudflare-clef-test")
+    assert match_cloud["self_hostable"] is True
+
+    all_models = api_client.get("/api/models").json()
+    match_all = next(m for m in all_models if m["id"] == "or-cloudflare-clef-test")
+    assert match_all["self_hostable"] is True
+    match_local = next(m for m in all_models if m["id"] == "l1-rules")
+    assert match_local["self_hostable"] is True
+
+    updated = api_client.put(
+        "/api/cloud-models/or-cloudflare-clef-test",
+        json={
+            "model_id": "or-cloudflare-clef-test",
+            "provider_id": "openrouter",
+            "remote_model_slug": "cloudflare/clef",
+            "self_hostable": False,
+            "enabled": True,
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["self_hostable"] is False
