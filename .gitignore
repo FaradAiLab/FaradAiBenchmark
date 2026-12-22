@@ -1,6 +1,7 @@
 # Data Storage (Raw and Processed Datasets)
 data/raw/
 data/processed/
+data/datasets/
 *.parquet
 *.duckdb
 

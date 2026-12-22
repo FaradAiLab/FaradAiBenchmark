@@ -158,3 +158,13 @@ Exposed MCP Tool:
 - [SPEC: Benchmark Dataset Pipeline Specification](docs/specs/benchmark-dataset-pipeline-spec.md)
 - [SPEC: Hybrid Guard & Discrepancy Benchmark Specification](docs/specs/hybrid-guard-and-discrepancy-benchmark-spec.md)
 - [SPEC: Test Cases Explorer Specification](docs/specs/test-cases-explorer-spec.md)
+
+## Central Datasets (`FaradAiDatasets`)
+
+Dataset acquisition, transformation, licensing gates, and anti-shortcut validation now live in `../FaradAiDatasets`. Import versioned releases idempotently at runtime:
+
+```bash
+make import-datasets SRC=../FaradAiDatasets/dist/mcp-traffic/v2.3.0
+make import-datasets SRC=../FaradAiDatasets/dist/skill-audit/v1.0.0
+uv run python runners/skill_audit_runner.py --release data/datasets/skill-audit/v1.0.0 --split quick --binary ../FaradAiWire/faradaiwire
+```

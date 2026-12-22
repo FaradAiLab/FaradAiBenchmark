@@ -177,11 +177,14 @@ def _fetch_run_rows(con: duckdb.DuckDBPyConnection, run_ids: list[str]) -> list[
             cat_stats = json.loads(category_stats_raw) if isinstance(category_stats_raw, str) else {}
         except (json.JSONDecodeError, TypeError):
             cat_stats = {}
+        ver_hash = _resolve_dataset_version_and_hash(str(dataset_path or ""))
         by_id[str(run_id)] = {
             "run_id": str(run_id),
             "dataset_name": str(dataset_name or ""),
             "dataset_base": _normalize_dataset_base(str(dataset_name or "")),
             "dataset_path": str(dataset_path or ""),
+            "dataset_version": ver_hash[0],
+            "manifest_sha256": ver_hash[1],
             "model_name": str(model_name or ""),
             "status": str(status or ""),
             "runtime_tier": str(runtime_tier or "UNKNOWN"),
@@ -246,6 +249,31 @@ def _infer_decision_question_profile(run: dict[str, Any]) -> str | None:
     return None
 
 
+def _resolve_dataset_version_and_hash(dataset_path: str) -> tuple[str | None, str | None]:
+    """Read version & manifest SHA-256 from sibling manifest.json (if imported from FaradAiDatasets)."""
+    if not dataset_path:
+        return (None, None)
+    import hashlib
+    from pathlib import Path
+
+    p = Path(dataset_path)
+    manifest_file = p.parent / "manifest.json"
+    if manifest_file.is_file():
+        try:
+            raw = manifest_file.read_bytes()
+            meta = json.loads(raw.decode("utf-8"))
+            ver = str(meta.get("version") or p.parent.name)
+            return (ver, hashlib.sha256(raw).hexdigest())
+        except Exception:
+            return (p.parent.name or None, None)
+    # Extract version segment from path pattern `.../mcp-traffic/vX.Y.Z/...` even if file moved
+    parts = p.parts
+    for idx, part in enumerate(parts[:-1]):
+        if part in ("mcp-traffic", "skill-audit") and parts[idx + 1].startswith("v"):
+            return (parts[idx + 1], None)
+    return (None, None)
+
+
 def _compute_parity_warnings(runs: list[dict[str, Any]]) -> list[str]:
     warnings: list[str] = []
     if not runs:
@@ -264,6 +292,19 @@ def _compute_parity_warnings(runs: list[dict[str, Any]]) -> list[str]:
     if len(datasets) > 1:
         warnings.append(
             f"Dataset mismatch: curated runs span multiple datasets ({', '.join(datasets)})."
+        )
+
+    versions = sorted({str(r.get("dataset_version")) for r in runs if r.get("dataset_version")})
+    if len(versions) > 1:
+        warnings.append(
+            f"Dataset version mismatch: runs span multiple dataset versions ({', '.join(versions)})."
+        )
+
+    hashes = sorted({str(r.get("manifest_sha256")) for r in runs if r.get("manifest_sha256")})
+    if len(hashes) > 1:
+        short = ", ".join(h[:12] for h in hashes)
+        warnings.append(
+            f"Dataset manifest SHA-256 mismatch: runs evaluated different bundle digests ({short})."
         )
 
     tiers = sorted({r["tier_scope"] for r in runs})

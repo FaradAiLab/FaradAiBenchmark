@@ -1,4 +1,4 @@
-.PHONY: help setup download-all download transform-all transform sample test-smoke test-full test-unit web quickstart setup-check clean
+.PHONY: help setup import-datasets download-all download transform-all transform sample test-smoke test-full test-unit web quickstart setup-check clean
 
 PYTHON := .venv/bin/python
 UV := uv
@@ -50,18 +50,25 @@ setup:
 	$(UV) venv
 	$(UV) pip install -e ".[dev]"
 
+import-datasets:
+	@if [ -z "$(SRC)" ]; then echo "❌ Error: Specify SRC=<path>. Example: make import-datasets SRC=../FaradAiDatasets/dist/mcp-traffic/v2.3.0"; exit 1; fi
+	$(PYTHON) scripts/import_dataset.py --src $(SRC)
+
 download-all:
-	$(PYTHON) scripts/download_raw.py --all
+	@echo "ℹ️  Dataset ETL moved to ../FaradAiDatasets. Run: make -C ../FaradAiDatasets download"
+	@exit 1
 
 download:
-	@if [ -z "$(SOURCE)" ]; then echo "❌ Error: Specify SOURCE=<key>. Example: make download SOURCE=seclists"; exit 1; fi
-	$(PYTHON) scripts/download_raw.py --source $(SOURCE)
+	@echo "ℹ️  Dataset ETL moved to ../FaradAiDatasets. Run: make -C ../FaradAiDatasets download"
+	@exit 1
 
 transform-all:
-	$(PYTHON) scripts/transform_to_parquet.py --all
+	@echo "ℹ️  Dataset ETL moved to ../FaradAiDatasets. Run: make -C ../FaradAiDatasets build-mcp"
+	@exit 1
 
 transform:
-	$(PYTHON) scripts/transform_to_parquet.py
+	@echo "ℹ️  Dataset ETL moved to ../FaradAiDatasets. Run: make -C ../FaradAiDatasets build-mcp"
+	@exit 1
 
 sample:
 	$(PYTHON) scripts/sample_dataset.py --size $(if $(SIZE),$(SIZE),2000)

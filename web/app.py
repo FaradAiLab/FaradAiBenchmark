@@ -282,10 +282,82 @@ def _format_short_version(benchmark_version: str) -> str:
     return f"v{benchmark_version}"
 
 
+def _scan_imported_versioned_datasets(datasets_root: Path) -> List[Dict[str, Any]]:
+    """Discover versioned Parquet releases imported into `data/datasets/mcp-traffic/<ver>/`."""
+    entries: List[Dict[str, Any]] = []
+    mcp_root = datasets_root / "mcp-traffic"
+    if not mcp_root.is_dir():
+        return entries
+
+    import hashlib
+
+    role_meta: Dict[str, tuple[int, str, str]] = {
+        "test": (10, "🛡️ Farad-Decision-Bench-{ver}", "Imported {ver} balanced test benchmark ({rows:,} cases)"),
+        "train": (11, "🏋️ Benchmark Train {ver} · Pool", "Imported {ver} disjoint training pool ({rows:,} cases)"),
+        "master": (12, "🎯 Master Benchmark {ver} · Full", "Imported {ver} full pool ({rows:,} cases)"),
+        "quick": (13, "⚡ Farad-Decision-Bench-{ver} · Quick 200", "Imported {ver} quick-check subset ({rows:,} cases)"),
+    }
+    for ver_dir in sorted(mcp_root.iterdir(), reverse=True):
+        manifest_path = ver_dir / "manifest.json"
+        if not ver_dir.is_dir() or not manifest_path.is_file():
+            continue
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        except Exception:
+            continue
+        ver = str(manifest.get("version") or ver_dir.name)
+        for fmeta in manifest.get("files", []):
+            rel = str(fmeta.get("path") or "")
+            if not rel.endswith(".parquet"):
+                continue
+            pq_file = ver_dir / rel
+            if not pq_file.is_file():
+                continue
+            role = str(fmeta.get("role") or pq_file.stem)
+            try:
+                con = duckdb.connect(database=":memory:")
+                row_count = con.execute(f"SELECT COUNT(*) FROM '{pq_file}'").fetchone()[0]
+                tier_rows = dict(con.execute(f"SELECT analysis_tier, COUNT(*) FROM '{pq_file}' GROUP BY analysis_tier").fetchall())
+                con.close()
+            except Exception:
+                row_count = int(fmeta.get("record_count") or 0)
+                tier_rows = {}
+            priority, name_tpl, desc_tpl = role_meta.get(
+                role, (50, "{ver} · " + pq_file.stem, "Imported {ver} Parquet dataset ({rows:,} cases)")
+            )
+            size_kb = pq_file.stat().st_size / 1024
+            entries.append({
+                "id": f"mcp-traffic/{ver}/{pq_file.stem}",
+                "name": name_tpl.format(ver=ver, rows=row_count),
+                "filename": pq_file.name,
+                "path": str(pq_file),
+                "rows": row_count,
+                "cases": row_count,
+                "static_rows": tier_rows.get("STATIC_CAPABLE", 0),
+                "semantic_rows": tier_rows.get("SEMANTIC_REQUIRED", 0),
+                "size_kb": round(size_kb, 1),
+                "size_mb": round(size_kb / 1024, 2),
+                "description": desc_tpl.format(ver=ver, rows=row_count),
+                "source": "FaradAiDatasets",
+                "is_core": role in role_meta,
+                "category": "core" if role in role_meta else "domain",
+                "benchmark_version": ver.lstrip("v"),
+                "dataset_version": ver,
+                "manifest_sha256": manifest_sha,
+                "disabled": False,
+                "_priority": priority,
+            })
+    return entries
+
+
 def get_available_datasets(include_legacy: bool = False) -> List[Dict[str, Any]]:
-    """Scan processed directory for available Parquet datasets, prioritizing v2 core suites."""
-    datasets = []
+    """Scan imported versioned releases and legacy processed directory for Parquet datasets."""
+    datasets = _scan_imported_versioned_datasets(PROJECT_ROOT / "data" / "datasets")
     if not PROCESSED_DIR.exists():
+        datasets.sort(key=lambda d: (d["_priority"], d["name"]))
+        for d in datasets:
+            d.pop("_priority", None)
         return datasets
 
     has_farad_v1 = (PROCESSED_DIR / "farad_decision_bench_v1.parquet").exists()

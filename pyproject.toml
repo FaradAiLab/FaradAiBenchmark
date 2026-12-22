@@ -17,6 +17,7 @@ dependencies = [
     "rich>=13.7.0",
     "tqdm>=4.66.0",
     "pydantic>=2.6.0",
+    "pyzipper>=0.3.6",
     "fastmcp>=3.2.0",
     "mcp>=1.27.0",
     "laya-mlx>=0.2.0",
