@@ -65,6 +65,11 @@ from adapters.experiment_registry import (
     list_templates,
     save_template,
 )
+from adapters.question_profiles import (
+    QUESTION_PROFILE_METADATA,
+    QUESTION_PROFILES,
+    is_valid_question_profile,
+)
 from adapters.report_registry import (
     ReportImmutableError,
     create_draft_report,
@@ -387,7 +392,14 @@ async def broadcast(message: dict):
 
 # ─── Benchmark Execution Engine ─────────────────────────────────────────────
 
-async def execute_benchmark(run_id: str, dataset_path: str, model_name: str, tier_filter: str = "all", enable_l1: bool = True):
+async def execute_benchmark(
+    run_id: str,
+    dataset_path: str,
+    model_name: str,
+    tier_filter: str = "all",
+    enable_l1: bool = True,
+    question_profile_id: str | None = None,
+):
     """Run benchmark asynchronously, streaming progress via WebSocket."""
     import sys
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -452,7 +464,12 @@ async def execute_benchmark(run_id: str, dataset_path: str, model_name: str, tie
         elif model_name.lower() in ("hybrid-cascade", "hybrid_cascade"):
             adapter = HybridCascadeAdapter()
         else:
-            base_adapter = resolve_adapter(model_name, db_target=DB_PATH, adapter_registry=ADAPTER_REGISTRY)
+            base_adapter = resolve_adapter(
+                model_name,
+                db_target=DB_PATH,
+                adapter_registry=ADAPTER_REGISTRY,
+                question_profile_id=question_profile_id,
+            )
             adapter = HybridCascadeAdapter(l2_adapter=base_adapter) if enable_l1 else base_adapter
 
         target_l2 = adapter.l2_adapter if isinstance(adapter, HybridCascadeAdapter) else adapter
@@ -870,10 +887,29 @@ async def api_start_run(payload: RunCreateRequest) -> Dict[str, Any]:
     from benchmark_matrix import resolve_runtime_tier
 
     if model_name.lower() not in ("l1-rules", "l1_rules", "hybrid-cascade", "hybrid_cascade"):
+        requested_profile = (payload.question_profile_id or "").strip() or None
+        if requested_profile and requested_profile.lower() == "auto":
+            requested_profile = None
+        if requested_profile and not is_valid_question_profile(requested_profile):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Unknown question_profile_id {requested_profile!r}. "
+                    f"Available: {list(QUESTION_PROFILES.keys())}"
+                ),
+            )
         try:
-            resolve_adapter(model_name, db_target=DB_PATH, adapter_registry=ADAPTER_REGISTRY)
+            resolved_preview = resolve_adapter(
+                model_name,
+                db_target=DB_PATH,
+                adapter_registry=ADAPTER_REGISTRY,
+                question_profile_id=requested_profile,
+            )
+            effective_profile_id = getattr(resolved_preview, "question_profile_id", None)
         except (KeyError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+    else:
+        effective_profile_id = None
 
     run_id = f"run-{uuid.uuid4().hex[:8]}"
     con_tier = get_db()
@@ -926,17 +962,22 @@ async def api_start_run(payload: RunCreateRequest) -> Dict[str, Any]:
         con.execute("""
             INSERT INTO run_history (
                 run_id, dataset_name, dataset_path, model_name, status, runtime_tier,
-                tier_scope, enable_l1, limit_cases
+                tier_scope, enable_l1, limit_cases, question_profile_id
             )
-            VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
         """, [
             run_id, effective_dataset_name, dataset_path, effective_model_name, runtime_tier,
-            tier_filter, bool(enable_l1), None,
+            tier_filter, bool(enable_l1), None, effective_profile_id,
         ])
 
     # Launch benchmark in background
     asyncio.create_task(execute_benchmark(
-        run_id, dataset_path, model_name, tier_filter=tier_filter, enable_l1=enable_l1
+        run_id,
+        dataset_path,
+        model_name,
+        tier_filter=tier_filter,
+        enable_l1=enable_l1,
+        question_profile_id=effective_profile_id,
     ))
 
     return {"run_id": run_id, "status": "started"}
@@ -978,7 +1019,7 @@ async def api_list_runs(
                    tp, tn, fp, fn,
                    COALESCE(refusal_count, 0), COALESCE(error_count, 0), COALESCE(skipped_count, 0),
                    COALESCE(total_cost_usd, 0.0), COALESCE(cost_source, 'none'),
-                   COALESCE(tier_scope, 'all'), enable_l1, limit_cases,
+                   COALESCE(tier_scope, 'all'), enable_l1, limit_cases, question_profile_id,
                    started_at, completed_at
             FROM run_history
             WHERE {where_sql}
@@ -997,7 +1038,7 @@ async def api_list_runs(
         "tp", "tn", "fp", "fn",
         "refusal_count", "error_count", "skipped_count",
         "total_cost_usd", "cost_source",
-        "tier_scope", "enable_l1", "limit_cases",
+        "tier_scope", "enable_l1", "limit_cases", "question_profile_id",
         "started_at", "completed_at",
     ]
     items = []
@@ -1290,6 +1331,12 @@ def _serialize_cloud_model(
         "self_hostable": model.self_hostable,
         "enabled": model.enabled,
     }
+
+
+@app.get("/api/question-profiles")
+async def api_list_question_profiles():
+    """Return available Decision Model question profiles for Dashboard & Model Studio."""
+    return QUESTION_PROFILE_METADATA
 
 
 @app.get("/api/cloud-providers", response_model=List[CloudProviderItem])

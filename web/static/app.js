@@ -319,6 +319,8 @@ async function startBenchmark() {
     // Read L1 toggle (true / false)
     const l1Input = document.querySelector('input[name="enable_l1"]:checked');
     const enableL1 = l1Input ? (l1Input.value === 'true') : true;
+    const qpSelect = $('#question-profile-select');
+    const questionProfileId = qpSelect && qpSelect.value ? qpSelect.value : null;
 
     const btn = $('#btn-start');
     btn.disabled = true;
@@ -340,6 +342,7 @@ async function startBenchmark() {
                 tier_filter: tierFilter,
                 model_name: modelSelect.value,
                 enable_l1: enableL1,
+                question_profile_id: questionProfileId,
             })
         });
         const data = await res.json();
@@ -573,7 +576,7 @@ function renderRunsTable() {
             <tr onclick="viewRunDetail('${r.run_id}')">
                 <td><span class="mono text-sm">${escapeHtml(r.run_id)}</span></td>
                 <td>${escapeHtml(r.dataset_name)}</td>
-                <td>${escapeHtml(r.model_name)}${getSelfHostableBadge(Boolean(r.self_hostable))}</td>
+                <td>${escapeHtml(r.model_name)}${getSelfHostableBadge(Boolean(r.self_hostable))}${getQuestionProfileBadge(r.question_profile_id)}</td>
                 <td class="mono">${r.total_cases || '—'}</td>
                 <td class="mono ${getMetricClass(r.accuracy)}">${r.accuracy ? r.accuracy + '%' : '—'}</td>
                 <td class="mono ${getMetricClass(r.f1)}">${r.f1 ? r.f1 + '%' : '—'}</td>
@@ -2261,6 +2264,11 @@ function getSelfHostableBadge(selfHostable) {
     return '<span class="badge" title="Yalnızca harici Cloud API üzerinden erişilebilir" style="background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.25); margin-left: 6px;">☁️ API-Only</span>';
 }
 
+function getQuestionProfileBadge(profileId) {
+    if (!profileId || profileId === 'dual_check_v1') return '';
+    return `<span class="badge mono" title="Decision Model soru profili" style="background: rgba(129, 140, 248, 0.15); color: #a5b4fc; border: 1px solid rgba(129, 140, 248, 0.35); margin-left: 6px;">${escapeHtml(profileId)}</span>`;
+}
+
 // ─── Models & Adapters Dashboard (ADR 0012) ─────────────────────────────────
 
 async function loadModelsPage() {
@@ -2310,7 +2318,7 @@ function renderCloudModelsTable() {
             <tr>
                 <td class="mono font-semibold">
                     <div>${escapeHtml(m.model_id)}</div>
-                    <div style="margin-top: 4px;">${getSelfHostableBadge(Boolean(m.self_hostable))}</div>
+                    <div style="margin-top: 4px;">${getSelfHostableBadge(Boolean(m.self_hostable))}${getQuestionProfileBadge(m.question_profile_id)}</div>
                 </td>
                 <td>
                     <div>${escapeHtml(m.provider_display_name || m.provider_id)}</div>
@@ -2489,6 +2497,9 @@ function openCloudModelModal(modelId = null) {
     $('#cmodel-price').value = existing && existing.input_price_per_1m_usd != null ? existing.input_price_per_1m_usd : '';
     $('#cmodel-ctx').value = existing && existing.max_context_tokens != null ? existing.max_context_tokens : '';
     $('#cmodel-state-format').value = existing ? existing.state_format : 'canonical_text';
+    if ($('#cmodel-question-profile')) {
+        $('#cmodel-question-profile').value = (existing && existing.question_profile_id) ? existing.question_profile_id : 'dual_check_v1';
+    }
     $('#cmodel-enabled').checked = existing ? Boolean(existing.enabled) : true;
     $('#cmodel-self-hostable').checked = existing ? Boolean(existing.self_hostable) : false;
     modal.classList.add('open');
@@ -2512,6 +2523,7 @@ async function submitCloudModelForm() {
         input_price_per_1m_usd: $('#cmodel-price').value !== '' ? parseFloat($('#cmodel-price').value) : null,
         max_context_tokens: $('#cmodel-ctx').value !== '' ? parseInt($('#cmodel-ctx').value, 10) : null,
         state_format: $('#cmodel-state-format').value,
+        question_profile_id: ($('#cmodel-question-profile') && $('#cmodel-question-profile').value) || 'dual_check_v1',
         self_hostable: $('#cmodel-self-hostable').checked,
         enabled: $('#cmodel-enabled').checked,
     };
@@ -2629,7 +2641,7 @@ function renderHistoryTable() {
                     </td>
                     <td><span class="mono text-sm">${escapeHtml(r.run_id)}</span></td>
                     <td>${escapeHtml(r.dataset_name)}</td>
-                    <td>${escapeHtml(r.model_name)}${getSelfHostableBadge(Boolean(r.self_hostable))}</td>
+                    <td>${escapeHtml(r.model_name)}${getSelfHostableBadge(Boolean(r.self_hostable))}${getQuestionProfileBadge(r.question_profile_id)}</td>
                     <td class="mono">${r.total_cases || '—'}</td>
                     <td class="mono ${getMetricClass(r.accuracy)}">${r.accuracy ? r.accuracy + '%' : '—'}</td>
                     <td class="mono ${getMetricClass(r.f1)}">${r.f1 ? r.f1 + '%' : '—'}</td>
@@ -2942,7 +2954,7 @@ function renderActiveReport() {
             tbody.innerHTML = runs.map(run => `
                 <tr>
                     <td class="mono text-xs">${escapeHtml(run.run_id)}</td>
-                    <td class="font-semibold">${escapeHtml(run.model_name)}${getSelfHostableBadge(Boolean(run.self_hostable))}</td>
+                    <td class="font-semibold">${escapeHtml(run.model_name)}${getSelfHostableBadge(Boolean(run.self_hostable))}${getQuestionProfileBadge(run.question_profile_id)}</td>
                     <td>${getRuntimeTierBadge(run.runtime_tier)}</td>
                     <td class="text-xs">${escapeHtml(run.dataset_base || run.dataset_name)}</td>
                     <td class="mono">${run.accuracy.toFixed(2)}%</td>

@@ -455,3 +455,61 @@ def test_report_dossier_and_markdown_include_self_hostable_flag(report_client: T
     assert "✅ Local" in md_exp.text
     assert "☁️ API-Only" in md_exp.text
 
+
+def test_question_profile_parity_guard_handles_legacy_null_and_non_decision(report_client: TestClient):
+    con = web_app.get_db()
+    try:
+        # Insert a v2-profile cloud run and a non-decision L1 run
+        con.execute(
+            """
+            INSERT INTO run_history (
+                run_id, dataset_name, dataset_path, model_name, status, runtime_tier,
+                total_cases, evaluated, tp, tn, fp, fn,
+                accuracy, precision_val, recall_val, f1_score, fpr,
+                avg_latency_ms, p95_latency_ms, duration_secs,
+                tier_scope, enable_l1, limit_cases, question_profile_id
+            ) VALUES
+            ('run-cloud-v2', 'farad_decision_bench_v1 (all)', 'data/processed/farad_decision_bench_v1.parquet',
+             'or-google-gemini-decision-2 (Saf)', 'completed', 'CLOUD_DECISION_API',
+             4, 4, 2, 2, 0, 0, 100.0, 100.0, 100.0, 100.0, 0.0, 110.0, 140.0, 2.0,
+             'all', FALSE, 4, 'direction_aware_dual_v2'),
+            ('run-l1-only', 'farad_decision_bench_v1 (all)', 'data/processed/farad_decision_bench_v1.parquet',
+             'L1 Static Rules', 'completed', 'STATIC_RULE_ENGINE',
+             4, 4, 2, 2, 0, 0, 100.0, 100.0, 100.0, 100.0, 0.0, 0.2, 0.4, 0.1,
+             'all', FALSE, 4, NULL)
+            """
+        )
+    finally:
+        con.close()
+
+    # Comparing legacy NULL cloud run (run-cloud-02 -> inferred dual_check_v1) vs v2 MUST warn
+    mismatch_resp = report_client.post(
+        "/api/reports",
+        json={
+            "title": "Profile Mismatch Check",
+            "selected_run_ids": ["run-cloud-02", "run-cloud-v2"],
+        },
+    )
+    assert mismatch_resp.status_code == 200
+    warnings = " ".join(mismatch_resp.json()["dossier"]["parity_warnings"])
+    assert "Question profile mismatch" in warnings
+    assert "dual_check_v1" in warnings
+    assert "direction_aware_dual_v2" in warnings
+
+    # Comparing v2 cloud run vs L1 Static Rules (non-decision) MUST NOT emit question profile mismatch
+    non_dec_resp = report_client.post(
+        "/api/reports",
+        json={
+            "title": "L1 vs Cloud v2",
+            "selected_run_ids": ["run-cloud-v2", "run-l1-only"],
+        },
+    )
+    assert non_dec_resp.status_code == 200
+    nd_warnings = " ".join(non_dec_resp.json()["dossier"]["parity_warnings"])
+    assert "Question profile mismatch" not in nd_warnings
+
+    # GET /api/runs surfaces question_profile_id
+    runs_by_id = {r["run_id"]: r for r in report_client.get("/api/runs?limit=20").json()}
+    assert runs_by_id["run-cloud-v2"]["question_profile_id"] == "direction_aware_dual_v2"
+    assert runs_by_id["run-cloud-02"]["question_profile_id"] is None
+

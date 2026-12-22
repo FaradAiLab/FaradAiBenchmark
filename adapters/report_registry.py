@@ -138,6 +138,8 @@ def _fetch_run_rows(con: duckdb.DuckDBPyConnection, run_ids: list[str]) -> list[
     if not run_ids:
         return []
     placeholders = ", ".join(["?"] * len(run_ids))
+    rh_cols = {str(r[1]) for r in con.execute("PRAGMA table_info('run_history')").fetchall()}
+    qp_expr = "question_profile_id" if "question_profile_id" in rh_cols else "NULL AS question_profile_id"
     rows = con.execute(
         f"""
         SELECT run_id, dataset_name, dataset_path, model_name, status,
@@ -148,7 +150,7 @@ def _fetch_run_rows(con: duckdb.DuckDBPyConnection, run_ids: list[str]) -> list[
                COALESCE(refusal_count, 0), COALESCE(error_count, 0), COALESCE(skipped_count, 0),
                COALESCE(input_tokens, 0), COALESCE(output_tokens, 0), COALESCE(cached_tokens, 0),
                COALESCE(total_cost_usd, 0.0), COALESCE(cost_source, 'none'),
-               tier_scope, enable_l1, limit_cases,
+               tier_scope, enable_l1, limit_cases, {qp_expr},
                COALESCE(category_stats, '{{}}'),
                started_at, completed_at
         FROM run_history
@@ -167,7 +169,7 @@ def _fetch_run_rows(con: duckdb.DuckDBPyConnection, run_ids: list[str]) -> list[
             refusal_count, error_count, skipped_count,
             input_tokens, output_tokens, cached_tokens,
             total_cost_usd, cost_source,
-            tier_scope, enable_l1, limit_cases,
+            tier_scope, enable_l1, limit_cases, question_profile_id,
             category_stats_raw, started_at, completed_at,
         ) = row
         ok_count = int(tp or 0) + int(tn or 0) + int(fp or 0) + int(fn or 0)
@@ -186,6 +188,7 @@ def _fetch_run_rows(con: duckdb.DuckDBPyConnection, run_ids: list[str]) -> list[
             "self_hostable": resolve_model_self_hostable(
                 str(model_name or ""), str(runtime_tier or "UNKNOWN"), cloud_sh_map
             ),
+            "question_profile_id": str(question_profile_id) if question_profile_id else None,
             "tier_scope": _infer_legacy_tier_scope(str(dataset_name or ""), tier_scope),
             "enable_l1": _infer_legacy_enable_l1(str(model_name or ""), enable_l1),
             "limit_cases": int(limit_cases) if limit_cases is not None else None,
@@ -219,6 +222,28 @@ def _fetch_run_rows(con: duckdb.DuckDBPyConnection, run_ids: list[str]) -> list[
             "_legacy_category_stats": cat_stats,
         }
     return [by_id[rid] for rid in run_ids if rid in by_id]
+
+
+_DECISION_MODEL_MARKERS = (
+    "laya",
+    "kev",
+    "liquid ai d1",
+    "ollama-d1",
+    "perplexity decider",
+    "pplx-decider",
+    "mica",
+)
+
+
+def _infer_decision_question_profile(run: dict[str, Any]) -> str | None:
+    explicit = run.get("question_profile_id")
+    if explicit:
+        return str(explicit)
+    tier = str(run.get("runtime_tier") or "").upper()
+    name_lower = str(run.get("model_name") or "").strip().lower()
+    if tier == "CLOUD_DECISION_API" or any(marker in name_lower for marker in _DECISION_MODEL_MARKERS):
+        return "dual_check_v1"
+    return None
 
 
 def _compute_parity_warnings(runs: list[dict[str, Any]]) -> list[str]:
@@ -257,6 +282,12 @@ def _compute_parity_warnings(runs: list[dict[str, Any]]) -> list[str]:
     if len(case_counts) > 1:
         warnings.append(
             f"Case count mismatch: runs evaluated different case counts ({', '.join(str(c) for c in case_counts)})."
+        )
+
+    profiles = sorted({p for r in runs if (p := _infer_decision_question_profile(r)) is not None})
+    if len(profiles) > 1:
+        warnings.append(
+            f"Question profile mismatch: decision-model runs use different question profiles ({', '.join(profiles)})."
         )
 
     return warnings

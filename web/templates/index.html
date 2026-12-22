@@ -89,6 +89,17 @@
                     <div class="form-hint" id="model-hint"></div>
                 </div>
 
+                <div class="form-group">
+                    <label class="form-label" for="question-profile-select">Question Profile (Decision Models)</label>
+                    <select class="form-select" id="question-profile-select">
+                        <option value="">Auto (Model Default)</option>
+                        <option value="dual_check_v1">dual_check_v1 — Legacy 2-Question</option>
+                        <option value="direction_aware_dual_v2">direction_aware_dual_v2 — Yöne Duyarlı 2-Soru (call/result/list)</option>
+                        <option value="dual_check_criteria_v1">dual_check_criteria_v1 — Legacy + Criteria</option>
+                    </select>
+                    <div class="form-hint">Tek istek, 2 soru (misalignment + exploit). Yalnızca Decision Model adaptörlerine uygulanır.</div>
+                </div>
+
                 <!-- NEW: L1 Static Rule Filter (Fail-Fast) Radio Buttons -->
                 <div class="form-group" id="l1-filter-container">
                     <label class="form-label">L1 Static Rule Filter (Fail-Fast)</label>
@@ -1007,6 +1018,14 @@
                         <option value="structured_json">structured_json</option>
                     </select>
                 </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="cmodel-question-profile">Question Profile</label>
+                <select id="cmodel-question-profile" class="form-select">
+                    <option value="dual_check_v1">dual_check_v1 — Legacy 2-Question</option>
+                    <option value="direction_aware_dual_v2">direction_aware_dual_v2 — Yöne Duyarlı 2-Soru (call/result/list)</option>
+                    <option value="dual_check_criteria_v1">dual_check_criteria_v1 — Legacy + Criteria</option>
+                </select>
             </div>
             <div class="form-group" style="display: flex; align-items: center; gap: var(--space-2);">
                 <input type="checkbox" id="cmodel-enabled" checked>

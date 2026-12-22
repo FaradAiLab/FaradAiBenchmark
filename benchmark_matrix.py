@@ -235,8 +235,16 @@ def _compute_config_hash(
     if hasattr(raw_adapter, "provider") and hasattr(raw_adapter, "model_spec"):
         payload["dialect"] = raw_adapter.provider.dialect.value
         payload["remote_model_slug"] = raw_adapter.model_spec.remote_model_slug
-        payload["question_profile_id"] = raw_adapter.model_spec.question_profile_id
         payload["state_format"] = raw_adapter.model_spec.state_format
+    q_profile_id = getattr(raw_adapter, "question_profile_id", None) or getattr(
+        getattr(raw_adapter, "model_spec", None), "question_profile_id", None
+    )
+    if q_profile_id:
+        from adapters.question_profiles import get_question_profile_fingerprint, is_valid_question_profile
+
+        payload["question_profile_id"] = q_profile_id
+        if is_valid_question_profile(q_profile_id):
+            payload["question_profile_fingerprint"] = get_question_profile_fingerprint(q_profile_id)
     encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()[:16]
 
@@ -369,7 +377,9 @@ def evaluate_model_on_cases(
         if enable_cascade and model_key != "hybrid-cascade"
         else raw_adapter
     )
-    question_profile_id = getattr(getattr(raw_adapter, "model_spec", None), "question_profile_id", None)
+    question_profile_id = getattr(raw_adapter, "question_profile_id", None) or getattr(
+        getattr(raw_adapter, "model_spec", None), "question_profile_id", None
+    )
     config_hash = _compute_config_hash(model_key, dataset_path, enable_cascade, thresholds, raw_adapter)
 
     run_id = resume_run_id or f"run-{uuid.uuid4().hex[:8]}"

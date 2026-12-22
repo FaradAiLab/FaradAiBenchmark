@@ -400,3 +400,66 @@ def test_self_hostable_migration_yaml_and_resolution(tmp_path: Path):
     assert resolve_model_self_hostable("unknown-cloud-model", "CLOUD_DECISION_API", sh_map) is False
     assert resolve_model_self_hostable("L1 Static Rules", "UNKNOWN", None) is True
     assert resolve_model_self_hostable("openrouter/test", "UNKNOWN", None) is False
+
+
+def test_question_profile_validation_and_resolve_adapter_override(temp_db: Path):
+    with pytest.raises(ValueError, match="Unknown question_profile_id"):
+        CloudModelSpec(
+            model_id="or-invalid-qp",
+            provider_id="openrouter",
+            remote_model_slug="typesafe/jev-1.14",
+            question_profile_id="does_not_exist_v99",
+        )
+
+    prov = CloudProviderSpec(
+        provider_id="openrouter",
+        display_name="OpenRouter",
+        dialect=ProviderDialect.OPENROUTER_DECISIONS,
+        base_url="https://openrouter.ai",
+        endpoint_path="/api/alpha/decisions",
+        api_key_env="OPENROUTER_API_KEY",
+    )
+    save_cloud_provider(prov, temp_db)
+    save_cloud_model(
+        CloudModelSpec(
+            model_id="or-override-test",
+            provider_id="openrouter",
+            remote_model_slug="google/gemini-decision-2",
+            question_profile_id="dual_check_v1",
+        ),
+        temp_db,
+    )
+
+    cloud_adapter = resolve_adapter(
+        "or-override-test",
+        db_target=temp_db,
+        question_profile_id="direction_aware_dual_v2",
+    )
+    assert cloud_adapter.question_profile_id == "direction_aware_dual_v2"
+
+    class DummyDecision:
+        def __init__(self, question_profile_id: str = "dual_check_v1"):
+            self.question_profile_id = question_profile_id
+
+        def evaluate(self, *args, **kwargs):
+            return {"is_blocked": False}
+
+    class DummyStatic:
+        def evaluate(self, *args, **kwargs):
+            return {"is_blocked": False}
+
+    reg = {"dummy-dec": DummyDecision, "dummy-static": DummyStatic}
+    dec_adapter = resolve_adapter(
+        "dummy-dec",
+        db_target=temp_db,
+        adapter_registry=reg,
+        question_profile_id="direction_aware_dual_v2",
+    )
+    assert dec_adapter.question_profile_id == "direction_aware_dual_v2"
+    static_adapter = resolve_adapter(
+        "dummy-static",
+        db_target=temp_db,
+        adapter_registry=reg,
+        question_profile_id="direction_aware_dual_v2",
+    )
+    assert isinstance(static_adapter, DummyStatic)

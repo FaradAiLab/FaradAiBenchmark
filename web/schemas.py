@@ -102,6 +102,7 @@ class RunCreateRequest(BaseModel):
     dataset_name: str = Field("unknown", description="Display label for the dataset")
     enable_l1: bool | str = Field(True, description="Enable L1 static regex cascade filter")
     tier_filter: str = Field("all", description="Scope filter: all | static | semantic")
+    question_profile_id: Optional[str] = Field(None, description="Optional Decision Model question profile override")
 
 
 class RunCreateResponse(BaseModel):
@@ -118,6 +119,7 @@ class RunSummary(BaseModel):
     status: str = Field(..., description="Execution status: pending | running | completed | budget_stopped | error")
     runtime_tier: Optional[str] = Field(None, description="Execution runtime tier badge")
     self_hostable: bool = Field(False, description="Whether the model is open-weight / self-hostable locally for FAWEE central deployment")
+    question_profile_id: Optional[str] = Field(None, description="Decision Model question profile used for this run")
     experiment_id: Optional[str] = Field(None, description="Linked experiment template ID")
     total_cases: int = Field(0, description="Total planned test cases")
     accuracy: float = Field(0.0, description="Overall accuracy percentage (%)")

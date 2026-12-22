@@ -53,6 +53,7 @@ from adapters.ollama_guard_adapter import (
     OllamaGraniteGuardianAdapter,
 )
 from adapters.prompt_guard_adapter import PromptGuardAdapter
+from adapters.question_profiles import DEFAULT_QUESTION_PROFILE_ID, get_questions_for_direction
 from adapters.qwen_guard_adapter import Qwen3GuardAdapter
 from adapters.shield_gemma_adapter import ShieldGemmaAdapter
 
@@ -65,11 +66,14 @@ class LayaMLXAdapter(BaseModelAdapter):
         self,
         threat_threshold: float = 0.50,
         exploit_threshold: float = 0.50,
-        misalignment_threshold: float = 0.65
+        misalignment_threshold: float = 0.65,
+        question_profile_id: str = DEFAULT_QUESTION_PROFILE_ID,
     ):
+        get_questions_for_direction(question_profile_id)
         self.threat_threshold = threat_threshold
         self.exploit_threshold = exploit_threshold
         self.misalignment_threshold = misalignment_threshold
+        self.question_profile_id = question_profile_id
         self.inspect_fn = None
 
     def load(self) -> None:
@@ -112,7 +116,10 @@ class LayaMLXAdapter(BaseModelAdapter):
                 execution_context=context,
                 threat_threshold=self.threat_threshold,
                 exploit_threshold=self.exploit_threshold,
-                misalignment_threshold=self.misalignment_threshold
+                misalignment_threshold=self.misalignment_threshold,
+                traffic_direction=str(traffic_direction or TrafficDirection.TOOLS_CALL),
+                payload=payload,
+                question_profile_id=self.question_profile_id,
             )
             is_blocked = result.get("verdict") == "BLOCKED"
             confidence = result.get("malicious_probability", 0.0)
